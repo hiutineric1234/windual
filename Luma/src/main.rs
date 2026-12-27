@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[allow(dead_code)]
+#[path = "../../Capture/src/link.rs"]
+mod capture_link;
 mod frequent;
 mod library;
+mod notices;
 mod paint;
 mod sensors;
 mod state;

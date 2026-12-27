@@ -220,6 +220,14 @@ fn each_widget_has_independent_targets_and_respects_lock() {
                     if let Widget::Group(g) = id {
                         assert_eq!(l.hit(15., 15.), Part::Add);
                         assert!(l.boxes.iter().any(|(_, p)| *p == Part::Shortcut(Key(g, 0))));
+                    } else if id == Widget::Notifications {
+                        assert!(l.boxes.iter().any(|(_, p)| *p == Part::NoticeApps));
+                    } else if id == Widget::Capture {
+                        let y = (h as f32 + crate::widgets::BAR) / 2.;
+                        assert_eq!(l.hit(w as f32 * 0.25, y), Part::Screenshot);
+                        assert_eq!(l.hit(w as f32 * 0.75, y), Part::RecordGif);
+                        assert_eq!(l.hit(w as f32 * 0.5, y), Part::Body);
+                        assert!(!l.boxes.iter().any(|(_, p)| *p == Part::Activity));
                     } else if id == Widget::Music {
                         for cmd in 1..=4 {
                             assert!(l.boxes.iter().any(|(_, p)| *p == Part::Media(cmd)));
@@ -261,10 +269,13 @@ fn desktop_selections_and_lock_survive_restart() {
     assert_eq!(active, s.book.visible_widgets());
     s.action(Hit::SelectWidget(Widget::TopApps));
     s.action(Hit::SelectWidget(Widget::Frequent));
+    assert!(s.book.extra.capture.hidden);
+    s.action(Hit::SelectWidget(Widget::Capture));
     s.action(Hit::AppOrder(1));
     s.action(Hit::AppRows(8));
     let reload = Library::read(&s.target, &[]).unwrap();
     assert!(!reload.extra.top.hidden && !reload.extra.frequent.hidden);
+    assert!(reload.visible_widgets().contains(&Widget::Capture));
     assert!(!reload.extra.tracking && reload.extra.count() == 8 && reload.extra.sort() == 1);
     fs::remove_file(s.target).unwrap();
 }
@@ -321,8 +332,21 @@ fn example_views_use_only_fixtures() {
     {
         let folder = std::env::var_os("LUMA_SAMPLE_RENDER").map(PathBuf::from);
         let mut c = Canvas::new().unwrap();
+        s.notices.push(
+            &s.book.extra.sources,
+            crate::notices::CAPTURE,
+            "Screenshot ready",
+        );
+        s.notices.push(
+            &s.book.extra.sources,
+            crate::notices::TIMER,
+            "Countdown finished",
+        );
         for (name, id, w, h) in [
             ("music", Widget::Music, 584, 166),
+            ("notices", Widget::Notifications, 412, 270),
+            ("capture", Widget::Capture, 616, 90),
+            ("capture-small", Widget::Capture, 310, 86),
             ("top", Widget::TopApps, 584, 292),
             ("performance", Widget::Performance, 584, 148),
             ("graphics", Widget::Graphics, 584, 148),
@@ -335,6 +359,75 @@ fn example_views_use_only_fixtures() {
             if let Some(path) = folder.as_ref() {
                 c.dump(&path.join(format!("{name}.bmp"))).unwrap();
             }
+        }
+        // Only mocked data and the synthetic performance chart above are used
+        // for documentation. No capture or notification access is requested.
+        c.begin(855, 444, 288.).unwrap();
+        crate::view::draw_widget(&c, &s, Widget::Disk, 285., 148., Default::default());
+        c.finish().unwrap();
+        let chart = c.pixels().to_vec();
+        s.preview = Some(crate::capture_link::Preview {
+            id: 1,
+            width: 1140,
+            height: 592,
+            tw: 855,
+            th: 444,
+            pixels: chart,
+            ..Default::default()
+        });
+        for (width, height) in [(616, 344), (310, 86), (380, 326), (616, 90)] {
+            c.begin(width, height, 96.).unwrap();
+            let t = crate::view::draw_widget(
+                &c,
+                &s,
+                Widget::Capture,
+                width as f32,
+                height as f32,
+                Default::default(),
+            );
+            c.finish().unwrap();
+            for op in [
+                crate::capture_link::Command::Copy,
+                crate::capture_link::Command::Edit,
+                crate::capture_link::Command::Save,
+                crate::capture_link::Command::Dismiss,
+            ] {
+                assert!(t
+                    .boxes
+                    .iter()
+                    .any(|(r, p)| *p == crate::widgets::Part::Photo(op)
+                        && t.hit(r.cx(), r.cy()) == *p));
+            }
+            if let Some(path) = folder.as_ref() {
+                c.dump(&path.join(format!("captured-{width}-{height}.bmp")))
+                    .unwrap();
+            }
+        }
+        s.preview = None;
+        s.page = Page::Notifications;
+        s.notices.windows = true;
+        for (id, name) in [
+            ("windual:capture", "Windual Capture"),
+            ("windual:timer", "Hardware Bar timer"),
+            ("browser", "Browser"),
+            ("studio", "Studio"),
+            ("mail", "Mail"),
+            ("chat", "Chat"),
+            ("design", "Design"),
+            ("files", "Files"),
+        ] {
+            s.notices.sources.push(crate::notices::Source {
+                id: id.into(),
+                name: name.into(),
+            });
+        }
+        s.book.extra.sources.toggle(s.notices.sources[4].clone());
+        c.begin(923, 630, 96.).unwrap();
+        let layout = render(&c, &s, 923., 630.);
+        c.finish().unwrap();
+        assert!(layout.boxes.iter().any(|(_, h)| *h == Hit::ToggleSource(4)));
+        if let Some(path) = folder.as_ref() {
+            c.dump(&path.join("notifications.bmp")).unwrap();
         }
         for (page, name) in [
             (Page::TopApps, "ranking"),

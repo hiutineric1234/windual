@@ -13,7 +13,7 @@ use windows::{
         Graphics::Gdi::*,
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            Controls::{EM_SETLIMITTEXT, EM_SETSEL, WM_MOUSELEAVE},
+            Controls::{SetWindowTheme, EM_SETLIMITTEXT, EM_SETSEL, WM_MOUSELEAVE},
             HiDpi::*,
             Input::KeyboardAndMouse::*,
             Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP},
@@ -41,6 +41,15 @@ fn access<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 }
 fn colorref(rgb: u32) -> COLORREF {
     COLORREF(((rgb >> 16) & 255) | (rgb & 0xff00) | ((rgb & 255) << 16))
+}
+#[test]
+fn nested_repaint_fills_search_and_form_fields() {
+    WINDOW.with(|window| {
+        let _busy = window.borrow_mut();
+        for i in 0..3 {
+            crate::paint::check_edit_padding(proc, 200 + i, colorref(edit_color(i)));
+        }
+    });
 }
 fn redraw(h: HWND) {
     unsafe {
@@ -139,7 +148,6 @@ struct App {
     scale: f32,
     edit: [HWND; 3],
     font: HFONT,
-    colors: [HBRUSH; 2],
     typing: Option<usize>,
     drag_start: (f32, f32),
     select_input: bool,
@@ -147,9 +155,6 @@ struct App {
 impl Drop for App {
     fn drop(&mut self) {
         unsafe {
-            for b in self.colors {
-                let _ = DeleteObject(b.into());
-            }
             let _ = DeleteObject(self.font.into());
         }
     }
@@ -173,10 +178,11 @@ impl App {
                 None,
                 None,
             )?;
+            // The rounded focus ring belongs to the surrounding Luma field.
+            let _ = SetWindowTheme(*e, w!(""), w!(""));
             let _ = SetLayeredWindowAttributes(*e, COLORREF(0), 255, LWA_ALPHA);
             SendMessageW(*e, EM_SETLIMITTEXT, Some(WPARAM([180, 64, 4096][i])), None);
         }
-        let colors = [0, 1].map(|i| CreateSolidBrush(colorref(edit_color(i))));
         shell::theme(hwnd, &mut s);
         let mut instance = Self {
             hwnd,
@@ -187,7 +193,6 @@ impl App {
             scale: 1.,
             edit,
             font: HFONT::default(),
-            colors,
             typing: None,
             drag_start: (0., 0.),
             select_input: true,
@@ -421,6 +426,9 @@ unsafe fn send(hwnd: HWND, action: Hit) {
                 | Hit::AppRows(_)
                 | Hit::AppOrder(_)
                 | Hit::TrackUsage
+                | Hit::ToggleSource(_)
+                | Hit::ToggleText
+                | Hit::DisconnectWindows
                 | Hit::UsageTime(_)
                 | Hit::UsagePeriod(_)
                 | Hit::ClearVisits
@@ -432,6 +440,16 @@ unsafe fn send(hwnd: HWND, action: Hit) {
                 | Hit::Undo
         ) {
             w.sync_desktop();
+            if matches!(
+                action,
+                Hit::Pin | Hit::SelectWidget(crate::widgets::Widget::Capture)
+            ) {
+                if !w.s.book.pinned || w.s.book.extra.capture.hidden {
+                    w.s.preview = None;
+                } else {
+                    let _ = shell::capture(crate::capture_link::Command::Sync, 0);
+                }
+            }
         }
         if w.s.focus.is_none() && IsWindowVisible(hwnd).as_bool() {
             let _ = SetFocus(Some(hwnd));
@@ -695,6 +713,72 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             access(|w| w.paint(HDC(wp.0 as _)));
             return zero;
         }
+        WM_COPYDATA => {
+            use crate::{capture_link as link, widgets::Widget};
+            use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+            if lp.0 == 0 || link::peer(link::APP, link::CAPTURE) != Some(HWND(wp.0 as _)) {
+                return zero;
+            }
+            let info = &*(lp.0 as *const COPYDATASTRUCT);
+            if info.dwData != link::TAG
+                || info.lpData.is_null()
+                || info.cbData as usize > link::MAX_LEN
+            {
+                return zero;
+            }
+            let bytes = std::slice::from_raw_parts(info.lpData.cast::<u8>(), info.cbData as usize);
+            let Some(pic) = link::Preview::parse(bytes) else {
+                return zero;
+            };
+            return LRESULT(
+                access(|w| {
+                    let cfg = &w.s.book.extra;
+                    let can_show = w.s.desktop_ok
+                        && w.s.book.pinned
+                        && !cfg.capture.hidden
+                        && !cfg.capture.collapsed;
+                    let accepted = if pic.status == link::CLEAR {
+                        if w.s.preview.as_ref().is_some_and(|old| old.id == pic.id) {
+                            w.s.preview = None;
+                        }
+                        true
+                    } else {
+                        let note = match pic.status {
+                            link::READY if pic.duration > 0 => Some("GIF recording ready"),
+                            link::READY => Some("Screenshot ready"),
+                            link::COPIED => Some("Copied to clipboard"),
+                            link::SAVED => Some("Saved to file"),
+                            _ => None,
+                        };
+                        if let Some(detail) = note {
+                            w.s.notices
+                                .push(&cfg.sources, crate::notices::CAPTURE, detail);
+                            w.desktop
+                                .redraw_one(Widget::Notifications, &mut w.canvas, &w.s);
+                        }
+                        if !cfg.capture.hidden && w.s.book.pinned {
+                            w.s.preview = Some(pic);
+                        }
+                        can_show
+                    };
+                    w.desktop.redraw_one(Widget::Capture, &mut w.canvas, &w.s);
+                    accepted as isize
+                })
+                .unwrap_or(0),
+            );
+        }
+        n if n == WM_APP + 84 && wp.0 == 1 => {
+            access(|w| {
+                w.s.notices.push(
+                    &w.s.book.extra.sources,
+                    crate::notices::TIMER,
+                    "Countdown finished",
+                );
+                w.desktop
+                    .redraw_one(crate::widgets::Widget::Notifications, &mut w.canvas, &w.s);
+            });
+            return zero;
+        }
         WM_TIMER if wp.0 == TICK => {
             let visible =
                 !IsIconic(hwnd).as_bool() && IsWindowVisible(hwnd).as_bool() && is_uncovered(hwnd);
@@ -709,6 +793,29 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 }
                 let prior = w.s.desktop_ok;
                 w.desktop.check(&mut w.s, &mut w.canvas, false);
+                if w.s.preview.is_some()
+                    && (w.s.book.extra.capture.hidden
+                        || crate::capture_link::peer(
+                            crate::capture_link::APP,
+                            crate::capture_link::CAPTURE,
+                        )
+                        .is_none())
+                {
+                    w.s.preview = None;
+                    w.desktop
+                        .redraw_one(crate::widgets::Widget::Capture, &mut w.canvas, &w.s);
+                }
+                let notices = crate::widgets::Widget::Notifications;
+                let on_screen = w.desktop.shown(&w.s, notices);
+                let updated = w.s.notices.tick(&w.s.book.extra.sources, on_screen);
+                if updated
+                    || (on_screen
+                        && !w.s.notices.local.is_empty()
+                        && windows::Win32::System::SystemInformation::GetLocalTime().wSecond % 15
+                            == 0)
+                {
+                    w.desktop.redraw_one(notices, &mut w.canvas, &w.s);
+                }
                 let meters = w.desktop.visible_meter(&w.s);
                 let graphs = visible
                     && w.s.panel == Panel::None
@@ -734,7 +841,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 if stale {
                     w.s.toast = None;
                 }
-                if visible && (graphs || stale || prior != w.s.desktop_ok) {
+                if visible
+                    && (graphs
+                        || stale
+                        || (updated && w.s.page == Page::Notifications)
+                        || prior != w.s.desktop_ok)
+                {
                     redraw(hwnd);
                 }
             });
@@ -850,10 +962,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             let dc = HDC(wp.0 as _);
             let i = usize::from(GetDlgCtrlID(HWND(lp.0 as _)) != 200);
             SetTextColor(dc, colorref(0xfffcfaff));
-            SetBkColor(dc, colorref(edit_color(i)));
-            if let Some(handle) = access(|w| w.colors[i]) {
-                return LRESULT(handle.0 as isize);
-            }
+            // EDIT can ask for its background while position_inputs already
+            // borrows App. Returning the stock brush directly also fills the
+            // strip below the text on a reentrant paint or focus change.
+            let bg = colorref(edit_color(i));
+            SetBkColor(dc, bg);
+            SetDCBrushColor(dc, bg);
+            return LRESULT(GetStockObject(DC_BRUSH).0 as isize);
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let p = point(lp);
@@ -1057,6 +1172,13 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         })
         .unwrap_or(false);
         SetTimer(Some(hwnd), TICK, 1000, None);
+        if mounted
+            && access(|w| !w.s.book.extra.capture.hidden && !w.s.book.extra.capture.collapsed)
+                == Some(true)
+        {
+            // Reconnect to an existing in-memory capture after Luma restarts.
+            let _ = shell::capture(crate::capture_link::Command::Sync, 0);
+        }
         let quiet = matches!(intent.as_deref(), Some("--startup") | Some("--desktop"));
         if intent.as_deref() == Some("--frequent") {
             send(hwnd, Hit::Go(Page::Frequent));

@@ -22,6 +22,93 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
+/// Reproduce the native edit's background request while the host is borrowed.
+/// A hidden edit does not paint itself, so apply the returned brush to an
+/// offscreen bitmap and inspect its bottom edge at several scaled heights.
+#[cfg(test)]
+pub fn check_edit_padding(
+    handler: unsafe extern "system" fn(
+        windows::Win32::Foundation::HWND,
+        u32,
+        windows::Win32::Foundation::WPARAM,
+        windows::Win32::Foundation::LPARAM,
+    ) -> windows::Win32::Foundation::LRESULT,
+    id: usize,
+    expected: windows::Win32::Foundation::COLORREF,
+) {
+    use windows::Win32::{
+        Foundation::*,
+        UI::{Controls::SetWindowTheme, WindowsAndMessaging::*},
+    };
+    unsafe {
+        let width = 180;
+        let height = 48;
+        let host = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("STATIC"),
+            w!(""),
+            WS_POPUP,
+            0,
+            0,
+            width,
+            height,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let edit = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("EDIT"),
+            w!("fs"),
+            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            0,
+            0,
+            width,
+            height,
+            Some(host),
+            Some(HMENU(id as _)),
+            None,
+            None,
+        )
+        .unwrap();
+        let _ = SetWindowTheme(edit, w!(""), w!(""));
+        let device = GetDC(Some(host));
+        let dc = CreateCompatibleDC(Some(device));
+        let pixels = CreateCompatibleBitmap(device, width, height);
+        let old = SelectObject(dc, pixels.into());
+        let mut correct = true;
+        for h in [23, 29, 35, 46] {
+            let _ = MoveWindow(edit, 0, 0, width, h, false);
+            let rect = RECT {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: h,
+            };
+            FillRect(dc, &rect, HBRUSH(GetStockObject(WHITE_BRUSH).0));
+            SetBkColor(dc, COLORREF(0xffffff));
+            SetDCBrushColor(dc, COLORREF(0xffffff));
+            let brush = handler(
+                host,
+                WM_CTLCOLOREDIT,
+                WPARAM(dc.0 as _),
+                LPARAM(edit.0 as _),
+            );
+            correct &= brush.0 != 0 && GetBkColor(dc) == expected;
+            correct &= FillRect(dc, &rect, HBRUSH(brush.0 as _)) != 0;
+            correct &= (0..width).all(|x| GetPixel(dc, x, h - 1) == expected);
+        }
+        SelectObject(dc, old);
+        let _ = DeleteObject(pixels.into());
+        let _ = DeleteDC(dc);
+        ReleaseDC(Some(host), device);
+        let _ = DestroyWindow(host);
+        assert!(correct, "Unexpected bottom line in edit control {id}");
+    }
+}
+
 pub type Color = u32;
 pub fn rgba(c: Color, a: u8) -> Color {
     c & 0xffffff | ((a as u32) << 24)
@@ -247,6 +334,13 @@ impl Canvas {
             );
         }
     }
+    /// Borrow the finished, top-down premultiplied BGRA surface.
+    pub fn pixels(&self) -> &[u8] {
+        let b = &self.surface;
+        unsafe {
+            std::slice::from_raw_parts(b.pixels.cast::<u8>(), b.w as usize * b.h as usize * 4)
+        }
+    }
     pub fn dump(&self, path: &std::path::Path) -> std::io::Result<()> {
         let b = &self.surface;
         let size = (b.w * b.h * 4) as usize;
@@ -269,7 +363,7 @@ impl Canvas {
         ] {
             bytes.extend(value.to_le_bytes());
         }
-        let pixels = unsafe { std::slice::from_raw_parts(b.pixels.cast::<u8>(), size) };
+        let pixels = self.pixels();
         for p in pixels.chunks_exact(4) {
             for i in 0..3 {
                 bytes
@@ -498,15 +592,23 @@ impl Canvas {
         }
     }
     pub fn artwork(&self, r: Rect, bytes: &[u8]) -> bool {
-        if bytes.len() != 128 * 128 * 4 {
+        self.image(r, 128, 128, bytes)
+    }
+    pub fn image(&self, r: Rect, width: u32, height: u32, bytes: &[u8]) -> bool {
+        if width == 0
+            || height == 0
+            || width > 32768
+            || height > 32768
+            || bytes.len() != width as usize * height as usize * 4
+        {
             return false;
         }
         unsafe {
             let Ok(wic) = self.wic.CreateBitmapFromMemory(
-                128,
-                128,
+                width,
+                height,
                 &GUID_WICPixelFormat32bppPBGRA,
-                512,
+                4 * width,
                 bytes,
             ) else {
                 return false;

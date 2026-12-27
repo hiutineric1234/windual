@@ -2,7 +2,7 @@
 
 Windual puts a launcher, live hardware charts, media controls and a capture editor on a Windows desktop. It is designed for two monitors, including displays arranged above or to the left of the primary screen.
 
-[**Luma**](Luma/README.md) is the Rust desktop widget host. [**Hardware Bar**](HardwareBar/README.md) is the C# toolbar. They run as separate native Windows apps and share a player, navigation and Windows accent styling. You can build and start both from this folder.
+[**Luma**](Luma/README.md) hosts the desktop widgets in Rust. [**Hardware Bar**](HardwareBar/README.md) provides the C# toolbar. [**Windual Capture**](Capture/README.md) is a Rust screenshot and GIF editor that starts on demand. They share your Windows accent color and work together across displays.
 
 | Desktop widgets | Toolbar and capture |
 | --- | --- |
@@ -10,6 +10,7 @@ Windual puts a launcher, live hardware charts, media controls and a capture edit
 | Drag, resize, fold or lock individual panels | Open display, sound and microphone controls on the same screen |
 | See CPU, GPU, memory, network, disk and drive data | Take screenshots, record short GIFs and mark up the result |
 | Rank apps by current resource use or visits | Pin tools including a timer, clipboard, calculator and currency converter |
+| Show notifications from the apps you choose | Preview captures on the desktop, then copy, edit or save |
 | Control the selected player from **Now playing** | Choose a Windows media session or open local audio files |
 
 ![Example desktop widgets showing live charts, app rankings and playback controls](docs/widgets.png)
@@ -25,22 +26,25 @@ Build.cmd
 Windual.cmd
 ```
 
-Cargo retrieves the dependencies pinned in `Luma/Cargo.lock` on the first build. The build produces `Luma\Luma.exe` and `HardwareBar\HardwareBar.exe`. Keep the two folders together. Running **Windual.cmd** starts both apps and builds missing executables. **Build.cmd test** runs the Rust suite and the toolbar's rendering, counter, capture and layout checks.
+The first build uses the pinned dependencies in `Luma/Cargo.lock` and `Capture/Cargo.lock`. Keep `Luma\Luma.exe`, `HardwareBar\HardwareBar.exe` and `Capture\WindualCapture.exe` in their sibling folders. **Windual.cmd** starts the desktop and toolbar, building missing executables if needed. **Build.cmd test** runs both Rust suites and the toolbar checks.
 
 ## First use
 
 - **Manage widgets** from the toolbar's sliders menu under **Desktop widgets…**, or run **Luma.exe**. In Luma, select **Widgets**. Hover a widget title and choose **…** to get there from the desktop.
 - **Arrange the desktop** by dragging each title. Double-click a title to fold it. Drag the lower-right corner to resize. Open **Widgets → Lock layout** to prevent accidental moves.
 - **Check performance** by clicking a live widget. Under **Device → Top apps**, choose CPU, Memory or GPU, then choose 3, 5 or 8 apps. Select **Add to desktop** for a persistent panel. The toolbar's CPU, memory and GPU panels also open **Top apps**.
-- **See frequent apps** under **Device → Most used → Start counting**. This is optional and starts from zero. Choose visits or active time, for today or the last seven days.
-- **Capture** by clicking the camera. Drag a region or pick **Full screen**. Select **Record GIF** before drawing a region to make an animation. Edit the result, then click **Copy** or **Save as**.
+- **See frequent apps** under **Device → Most used → Start counting**. This is optional and starts from zero. Choose visits or active time for today or the last seven days. Pin **Most used** under **Widgets → Tools**.
+- **Choose notifications** under **Widgets → Tools → Notifications → + Add**. Click **Apps** in the widget, allow notification access if prompted, then search and switch on individual senders. **Selected only** lists your choices. Text previews start off.
+- **Pin Capture** from **Widgets → Tools → Capture → + Add**. Choose **Screenshot** or **Record GIF** on the desktop, then drag a region on either monitor. For a GIF, click **Record** and then **Stop**. The result appears in the same widget. Choose **Copy**, **Edit**, **Save as** or **Clear**. The toolbar camera and standalone app use the same editor.
 - **Choose music** by clicking the title or cover inside **Now playing**. Use the toolbar's Music panel to select a source. Playback controls depend on the source.
-- **Start at sign-in** from the toolbar settings and Luma's **Appearance** page. Each app has its own switch. To rebuild, use **Widgets → Exit Luma** and **Exit Hardware Bar** before replacing the running executables.
+- **Start at sign-in** from the toolbar settings and Luma's **Appearance** page. Each app has its own switch. Before rebuilding, save your work, clear the current capture and exit Luma and Hardware Bar.
+
+![Screenshot visible inside the desktop Capture widget with actions alongside](docs/capture-widget.png)
 
 ## Privacy and compatibility
 
-Shortcut and layout settings are local to the Windows user. Live resource rankings stay in memory. Optional usage history stores daily visit counts and active seconds by app name. Clipboard history is also opt-in. Captures stay in the editor until you copy or save them. Copying a GIF creates a temporary file for pasting. Currency rates come from Frankfurter when you use currency conversion.
+Shortcut and layout settings are local to the Windows user. Live resource rankings stay in memory. Optional usage history stores daily visit counts and active seconds by app name. Clipboard history is also opt-in. Luma filters notifications locally and keeps message previews in memory. Capture keeps one result in memory until you replace or clear it, or exit the app. Copying a GIF creates a temporary file for pasting. Currency rates come from Frankfurter when you use currency conversion.
 
 The desktop panels use Explorer's desktop view. If that view is unavailable, open Luma as a normal launcher. GPU telemetry and monitor controls depend on the driver and display. Some protected windows cannot be captured. The examples in this repository use synthetic data.
 
-See the [Luma controls and data guide](Luma/README.md) and [Hardware Bar tools and settings](HardwareBar/README.md) for details.
+See the guides for [Luma](Luma/README.md), [Hardware Bar](HardwareBar/README.md) and [Windual Capture](Capture/README.md).

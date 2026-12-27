@@ -3,12 +3,13 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
 namespace HardwareBar
 {
-    // The two applications are independent. Always locate the companion
+    // The applications are independent. Always locate each companion
     // relative to this installation, never via PATH or the current folder.
     internal static class Windual
     {
@@ -18,15 +19,36 @@ namespace HardwareBar
             var root=Directory.GetParent(barDir);
             return root==null ? "" : Path.Combine(root.FullName,"Luma","Luma.exe");
         }
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindow(string name,string title);
+        [DllImport("user32.dll")]static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
+        internal static void TimerFinished()
+        {
+            var target=FindWindow("Luma.Desktop.Launcher.1","Luma");
+            if(target!=IntPtr.Zero)PostMessage(target,0x8000+84,new IntPtr(1),IntPtr.Zero);
+        }
+        internal static string CapturePath(string barDir)
+        {
+            var root=Directory.GetParent(barDir);
+            return root==null?"":Path.Combine(root.FullName,"Capture","WindualCapture.exe");
+        }
+        internal static bool CaptureOpen {get{return FindWindow("Windual.Capture.Rust.1",null)!=IntPtr.Zero;}}
+        internal static bool LaunchCapture(string mode)
+        {
+            if(mode!="--capture" && mode!="--gif" && mode!="--edit")return false;
+            return Run(CapturePath(Application.StartupPath),mode);
+        }
         internal static bool Available {get{return File.Exists(LumaPath(Application.StartupPath));}}
         internal static bool Launch(bool edit,bool frequent=false)
         {
-            var path=LumaPath(Application.StartupPath);
+            return Run(LumaPath(Application.StartupPath),frequent?"--frequent":edit?"--widgets":"--desktop");
+        }
+        static bool Run(string path,string args)
+        {
             try
             {
                 if(!File.Exists(path))return false;
                 var start=new ProcessStartInfo{
-                    FileName=path,Arguments=frequent?"--frequent":edit?"--widgets":"--desktop",
+                    FileName=path,Arguments=args,
                     UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(path)
                 };
                 using(var program=Process.Start(start)){return program!=null;}

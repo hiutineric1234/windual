@@ -8,6 +8,8 @@ use crate::{
 use std::time::Instant;
 #[path = "apps_view.rs"]
 mod apps_view;
+#[path = "notices_view.rs"]
+mod notices_view;
 #[path = "widget_view.rs"]
 mod widget_view;
 pub use widget_view::draw_widget;
@@ -255,8 +257,12 @@ impl View<'_> {
         p.stroke(
             r,
             13.,
-            if focused { self.accent } else { 0x31ffffff },
-            if focused { 1.5 } else { 1. },
+            if focused {
+                rgba(self.accent, 164)
+            } else {
+                0x31ffffff
+            },
+            if focused { 1.25 } else { 1. },
         );
         p.glyph(
             rect(r.x + 10., r.y, 28., 42.),
@@ -269,7 +275,18 @@ impl View<'_> {
         self.l.fields[0] = Some(field);
         if self.s.query().is_empty() {
             if !focused {
-                p.label(field, "Search apps, links and scripts", 14.5, 400, DIM, 0);
+                p.label(
+                    field,
+                    if self.s.page == Page::Notifications {
+                        "Filter notification apps"
+                    } else {
+                        "Search apps, links and scripts"
+                    },
+                    14.5,
+                    400,
+                    DIM,
+                    0,
+                );
             }
             let key = rect(r.r() - 63., r.y + 9., 51., 24.);
             p.fill(key, 6., 0x12ffffff);
@@ -767,6 +784,10 @@ impl View<'_> {
             self.h - TOP - 26.,
         );
         let query = s.query();
+        if s.page == Page::Notifications {
+            self.notification_options(area);
+            return;
+        }
         if query.is_empty() {
             if matches!(s.page, Page::TopApps | Page::Frequent) {
                 self.apps_page(area);
@@ -1245,7 +1266,15 @@ impl View<'_> {
         let mut y = body.y - s.scroll;
         let choices = vec![
             ("Device activity", DEVICES.to_vec()),
-            ("Tools", vec![Widget::Music, Widget::Frequent]),
+            (
+                "Tools",
+                vec![
+                    Widget::Music,
+                    Widget::Frequent,
+                    Widget::Capture,
+                    Widget::Notifications,
+                ],
+            ),
             (
                 "Shortcut groups",
                 (0..s.book.groups.len()).map(Widget::Group).collect(),
@@ -1263,11 +1292,7 @@ impl View<'_> {
                         continue;
                     }
                     let selected = s.book.widget(id).is_some_and(|v| !v.hidden);
-                    let color = if let Widget::Group(g) = id {
-                        GROUP[s.book.groups[g].hue % 6]
-                    } else {
-                        LINES[DEVICES.iter().position(|v| *v == id).unwrap_or(4) % LINES.len()]
-                    };
+                    let color = widget_view::hue(&s.book, id);
                     p.fill(
                         r,
                         13.,
@@ -1292,6 +1317,8 @@ impl View<'_> {
                     } else {
                         let ic = match id {
                             Widget::Music => '\u{e8d6}',
+                            Widget::Capture => '\u{e722}',
+                            Widget::Notifications => '\u{ea8f}',
                             Widget::Frequent => '\u{e823}',
                             Widget::TopApps => '\u{e9d9}',
                             Widget::Performance => '\u{e9d9}',
@@ -1302,7 +1329,19 @@ impl View<'_> {
                         };
                         p.glyph(rect(r.x + 8., r.y, 38., 65.), ic, 19., color);
                     }
-                    let inner = r.w - 137.;
+                    let inner = r.w
+                        - if id == Widget::Notifications && r.w >= 380. {
+                            self.button(
+                                rect(r.r() - 149., r.y + 15., 63., 35.),
+                                Hit::Go(Page::Notifications),
+                                "Apps",
+                                None,
+                                false,
+                            );
+                            201.
+                        } else {
+                            137.
+                        };
                     p.label(
                         rect(r.x + 49., r.y + 8., inner, 24.),
                         id.title(&s.book),

@@ -23,17 +23,23 @@ namespace HardwareBar
             if(pair && !Windual.Launch(false))
                 MessageBox.Show("Luma could not start. Hardware Bar is still available.","Windual");
             bool first;
+            using(var capture=new DesktopCapture())
             using(var music=new EventWaitHandle(false,EventResetMode.AutoReset,DesktopPlayer.MusicEvent))
             using(var settings=new EventWaitHandle(false,EventResetMode.AutoReset,Windual.SettingsEvent))
             using(var activation=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HardwareBar_Show_97a51",out first))
             {
+                bool selecting=capture.Request(args);
                 if(args.Contains("--settings"))settings.Set();
                 if(args.Contains("--music"))music.Set();
                 if(!first){
-                    if(!args.Contains("--settings") && !args.Contains("--music") && !pair)activation.Set();
+                    if(!selecting && !args.Contains("--settings") && !args.Contains("--music") && !pair)activation.Set();
                     return;
                 }
-                using(var c=new Controller(activation,true,settings,music)) Application.Run(c);
+                using(var c=new Controller(activation,true,settings,music))
+                {
+                    capture.Listen(c.CaptureFromDesktop);
+                    Application.Run(c);
+                }
             }
         }
         internal static Reading Sample(WindowsStats windows,GpuStats gpu)

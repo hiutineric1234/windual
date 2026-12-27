@@ -115,6 +115,51 @@ pub fn launch(hwnd: HWND, link: &Link) -> std::result::Result<(), String> {
 pub fn open_toolbar() -> std::result::Result<(), String> {
     open_bar("--settings")
 }
+pub fn capture(action: crate::capture_link::Command, id: u32) -> std::result::Result<(), String> {
+    use crate::capture_link::{self as link, Command as Action};
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        UI::WindowsAndMessaging::{
+            AllowSetForegroundWindow, GetWindowThreadProcessId, PostMessageW,
+        },
+    };
+    if let Some(app) = link::peer(link::APP, link::CAPTURE) {
+        if unsafe {
+            if !matches!(action, Action::Sync | Action::Copy) {
+                let mut pid = 0;
+                GetWindowThreadProcessId(app, Some(&mut pid));
+                if pid != 0 {
+                    let _ = AllowSetForegroundWindow(pid);
+                }
+            }
+            PostMessageW(
+                Some(app),
+                link::COMMAND,
+                WPARAM(action as usize),
+                LPARAM(id as isize),
+            )
+        }
+        .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    let arg = match action {
+        Action::Screenshot => "--capture",
+        Action::Gif => "--gif",
+        _ => return Err("Capture closed. Take a new screenshot.".into()),
+    };
+    if let Some(exe) = link::sibling(link::CAPTURE).filter(|path| path.is_file()) {
+        return Command::new(&exe)
+            .arg(arg)
+            .current_dir(exe.parent().unwrap())
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "Could not open Windual Capture.".into());
+    }
+    open_bar(arg)
+}
+
 pub fn open_bar(action: &str) -> std::result::Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let root = exe

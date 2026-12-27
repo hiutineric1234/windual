@@ -36,7 +36,7 @@ namespace HardwareBar
             ScheduleAlert();
             foreach(var bar in bars)bar.RedrawTimer();
             foreach(var panel in panels.ToArray())panel.TimerUpdated();
-            if(Features.Timer.Finished)Alert(null);
+            if(Features.Timer.Finished){Windual.TimerFinished();Alert(null);}
         }
         void HideNotice()
         {

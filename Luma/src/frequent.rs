@@ -94,6 +94,7 @@ fn foreground() -> Option<(String, HWND, u32)> {
                 name.as_str(),
                 "hardwarebar"
                     | "luma"
+                    | "windualcapture"
                     | "lockapp"
                     | "logonui"
                     | "shellexperiencehost"

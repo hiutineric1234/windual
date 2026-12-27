@@ -2,11 +2,42 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace HardwareBar
 {
+    // Luma sends one local signal per click. Waits are idle until requested,
+    // and carry no paths, pixels or instructions to start recording.
+    internal sealed class DesktopCapture : IDisposable
+    {
+        readonly EventWaitHandle screenshot,gif;
+        RegisteredWaitHandle shotWait,gifWait;
+        internal DesktopCapture(string suffix="")
+        {
+            screenshot=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Windual_Screenshot_1"+suffix);
+            gif=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Windual_RecordGif_1"+suffix);
+        }
+        internal bool Request(string[] args)
+        {
+            if(args.Contains("--capture"))return screenshot.Set();
+            if(args.Contains("--gif"))return gif.Set();
+            return false;
+        }
+        internal void Listen(Action<bool> select)
+        {
+            shotWait=ThreadPool.RegisterWaitForSingleObject(screenshot,(o,t)=>select(false),null,Timeout.Infinite,false);
+            gifWait=ThreadPool.RegisterWaitForSingleObject(gif,(o,t)=>select(true),null,Timeout.Infinite,false);
+        }
+        public void Dispose()
+        {
+            if(shotWait!=null)shotWait.Unregister(null);
+            if(gifWait!=null)gifWait.Unregister(null);
+            screenshot.Dispose();gif.Dispose();
+        }
+    }
+
     internal sealed class CaptureStudio : IDisposable
     {
         readonly List<CaptureSelection> overlays=new List<CaptureSelection>();
@@ -121,10 +152,30 @@ namespace HardwareBar
     internal sealed partial class Controller
     {
         internal readonly CaptureStudio Studio=new CaptureStudio();
+        void SelectArea(Screen screen,bool gif)
+        {
+            // The full suite uses the Rust application. The bar can still run
+            // by itself if a user has only built the HardwareBar folder.
+            if(Studio.Busy || Studio.HasPreview || !Windual.LaunchCapture(gif?"--gif":"--capture"))
+                Studio.Begin(screen,gif);
+        }
+        internal void CaptureFromDesktop(bool gif)
+        {
+            try
+            {
+                dispatcher.BeginInvoke((Action)delegate{
+                    if(disposed)return;
+                    var screen=Screen.FromPoint(Cursor.Position);
+                    ClosePanel();
+                    SelectArea(screen,gif);
+                });
+            }
+            catch(InvalidOperationException){} // The bar was closing when the signal arrived.
+        }
         internal void Camera(Screen screen)
         {
             ClosePanel();
-            if(Config.WindualCapture)Studio.Begin(screen,false);
+            if(Config.WindualCapture)SelectArea(screen,false);
             else if(Config.UsePicPick)PicPick.Capture();
             else Host.KeysWin(Keys.S,shift:true);
         }
@@ -146,9 +197,10 @@ namespace HardwareBar
             if(menu!=null)menu.Dispose();
             menu=BarMenuRenderer.CreateMenu();
             var list=menu.Items;
-            Add(list,"New screenshot",()=>Studio.Begin(screen,false));
-            Add(list,"Record GIF…",()=>Studio.Begin(screen,true));
+            Add(list,"New screenshot",()=>SelectArea(screen,false));
+            Add(list,"Record GIF…",()=>SelectArea(screen,true));
             if(Studio.HasPreview)Add(list,"Open preview",Studio.Preview);
+            else if(Windual.CaptureOpen)Add(list,"Open preview",()=>Windual.LaunchCapture("--edit"));
             list.Add(new ToolStripSeparator());
             if(PicPick.Installed)Add(list,"Capture with PicPick",PicPick.Capture);
             CameraProviders(Add(list,"Default camera action").DropDownItems);

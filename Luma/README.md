@@ -32,9 +32,35 @@ Click **Performance** on the desktop or open **Device** in Luma.
 
 ![Example of the Top apps view with synthetic data](../docs/top-apps.png)
 
+## Notifications
+
+In **Widgets → Tools**, choose **+ Add** beside **Notifications**. Click **Apps** in the desktop widget. You can also open **Apps** from its card in Widgets.
+
+1. Choose **Allow access** if prompted. Windows may require you to enable notification access in Settings.
+2. Search for an app and turn it on. Use **Selected only** to review the list. Windual Capture and Hardware Bar timer alerts have separate switches and work locally.
+3. Leave **Text previews** off to see only Windows app names and times. Enable previews to include available message text on your desktop.
+4. Scroll the widget to see older alerts. **Clear** hides the current items in Luma for this session and leaves the original Windows notifications in place.
+
+Windows grants [notification listener access](https://learn.microsoft.com/en-us/windows/uwp/design/shell/tiles-and-notifications/notification-listener) across apps. Luma checks the sender against your choices before requesting text. The list uses Windows app identities, so a browser may group several sites under one name. Only notifications available through Windows can appear. The widget checks while visible, stores your choices locally and keeps notification content in memory. Deselect all Windows apps to stop checking.
+
+![Choosing Windows and local senders in Luma using sample app names](../docs/notifications.png)
+
 ## Music
 
 The **Now playing** widget uses the Music panel in Hardware Bar. Click the cover or title to pick a player or open local files. Previous, play or pause, and next use the selected source. The shared playback data stays in memory in the current Windows session.
+
+## Capture
+
+Open **Widgets** and select **+ Add** next to **Capture** under **Tools**. The panel fits under **Now playing**, beside **Top apps**. You can move it independently.
+
+- **Screenshot** opens a selector on both displays. Drag a region or select **Full screen** on one display.
+- **Record GIF** opens the same selector in GIF mode. Choose a region, click **Record** and then click **Stop**. Press **Esc** to cancel selection.
+
+The result appears in this widget. Choose **Copy**, **Edit**, **Save as** or **Clear**. Click the picture to open [Windual Capture](../Capture/README.md) on the display you selected. Closing the editor returns to the thumbnail. If the widget is unavailable, Capture opens its editor directly.
+
+The original stays in memory in the Rust Capture app. Restarting Luma can restore the preview while that app is still running. The toolbar's choice of camera app is independent.
+
+![The desktop capture widget with a sample image](../docs/capture-widget.png)
 
 ## Organize shortcuts
 

@@ -75,6 +75,7 @@ struct Node {
     id: Widget,
     rect: Bounds,
     dpi: f32,
+    preview_room: i32,
     layout: Targets,
     ui: Interaction,
 }
@@ -112,6 +113,7 @@ impl Node {
             id,
             rect: r,
             dpi,
+            preview_room: r[3],
             layout: Targets::default(),
             ui: Interaction::default(),
         })
@@ -119,6 +121,8 @@ impl Node {
     fn height(&self, s: &State) -> i32 {
         if s.book.widget(self.id).is_some_and(|p| p.collapsed) {
             (BAR * self.dpi).round() as i32
+        } else if self.id == Widget::Capture && s.preview.is_some() {
+            self.rect[3].max(self.preview_room.min((self.dpi * 344.).round() as i32))
         } else {
             self.rect[3]
         }
@@ -323,6 +327,9 @@ impl Desktop {
             s.notice("Could not save the desktop layout.")
         }
         s.desktop_ok = self.nodes.len() == ids.len() && !self.restore;
+        if s.preview.is_some() {
+            self.redraw_one(Widget::Capture, c, s);
+        }
     }
     pub(super) unsafe fn shown(&self, s: &State, id: Widget) -> bool {
         self.nodes
@@ -331,21 +338,56 @@ impl Desktop {
     }
     pub(super) unsafe fn visible_meter(&self, s: &State) -> bool {
         self.nodes.iter().any(|n| {
-            n.id.group().is_none()
-                && s.book.widget(n.id).is_some_and(|v| !v.collapsed)
+            !matches!(
+                n.id,
+                Widget::Group(_) | Widget::Capture | Widget::Notifications
+            ) && s.book.widget(n.id).is_some_and(|v| !v.collapsed)
                 && n.uncovered()
         })
     }
     pub(super) unsafe fn refresh(&mut self, s: &State, c: &mut Canvas) {
         for n in &mut self.nodes {
-            if n.id.group().is_none()
-                && s.book.widget(n.id).is_some_and(|p| !p.collapsed)
+            if !matches!(
+                n.id,
+                Widget::Group(_) | Widget::Capture | Widget::Notifications
+            ) && s.book.widget(n.id).is_some_and(|p| !p.collapsed)
                 && n.uncovered()
             {
                 if n.paint(c, s).is_err() {
                     self.dirty = true;
                 }
             }
+        }
+    }
+    pub(super) fn redraw_one(&mut self, id: Widget, c: &mut Canvas, s: &State) {
+        if let Some(i) = self.nodes.iter().position(|n| n.id == id) {
+            if id == Widget::Capture {
+                let [x, y, w, _] = self.nodes[i].rect;
+                let bottom = unsafe {
+                    work(MonitorFromWindow(
+                        self.nodes[i].hwnd,
+                        MONITOR_DEFAULTTONEAREST,
+                    ))
+                    .0
+                    .bottom
+                };
+                let gap = (self.nodes[i].dpi * 14.).round() as i32;
+                let edge = self
+                    .nodes
+                    .iter()
+                    .filter(|n| {
+                        n.id != id
+                            && n.rect[1] > y
+                            && n.rect[0] < x + w
+                            && n.rect[0] + n.rect[2] > x
+                    })
+                    .map(|n| n.rect[1] - gap)
+                    .min()
+                    .unwrap_or(bottom)
+                    .min(bottom);
+                self.nodes[i].preview_room = edge - y;
+            }
+            self.repaint(i, c, s);
         }
     }
     fn index(&self, h: HWND) -> Option<usize> {
@@ -364,7 +406,16 @@ impl Desktop {
             Some(Part::Title) if !s.book.layout_locked => IDC_SIZEALL,
             Some(Part::Resize) => IDC_SIZENWSE,
             Some(
-                Part::Shortcut(_) | Part::Manage | Part::Activity | Part::Add | Part::Media(_),
+                Part::Shortcut(_)
+                | Part::Manage
+                | Part::Activity
+                | Part::Add
+                | Part::Media(_)
+                | Part::Screenshot
+                | Part::RecordGif
+                | Part::Photo(_)
+                | Part::NoticeApps
+                | Part::ClearNotices,
             ) => IDC_HAND,
             _ => IDC_ARROW,
         }
@@ -556,12 +607,43 @@ impl Desktop {
                         _ => {}
                     }
                 }
+                if g.moved && matches!(g.part, Part::Resize | Part::Title) && s.preview.is_some() {
+                    // The extra preview space isn't a saved part of the widget.
+                    // Reclamp it against the new monitor and neighbouring panels.
+                    self.redraw_one(Widget::Capture, c, s);
+                }
                 self.repaint(i, c, s);
                 if !g.moved && part == g.part {
                     return match part {
                         Part::Add => id.group().map(Hit::Add),
                         Part::Shortcut(k) => Some(Hit::Open(k)),
                         Part::Manage => Some(Hit::Go(Page::Desktop)),
+                        Part::NoticeApps => Some(Hit::Go(Page::Notifications)),
+                        Part::ClearNotices => {
+                            s.notices.clear();
+                            self.nodes[i].ui.row = 0;
+                            self.repaint(i, c, s);
+                            None
+                        }
+                        Part::Screenshot | Part::RecordGif | Part::Photo(_) => {
+                            use crate::capture_link::Command;
+                            let (action, key) = match part {
+                                Part::Photo(action) => {
+                                    (action, s.preview.as_ref().map_or(0, |p| p.id))
+                                }
+                                Part::RecordGif => (Command::Gif, 0),
+                                _ => (Command::Screenshot, 0),
+                            };
+                            if let Err(error) = crate::shell::capture(action, key) {
+                                if key != 0 {
+                                    s.preview = None;
+                                    self.repaint(i, c, s);
+                                }
+                                s.notice(&error);
+                                return Some(Hit::Go(Page::Desktop));
+                            }
+                            None
+                        }
                         Part::Media(command) => {
                             if !s.music.refresh(command)
                                 && crate::shell::open_bar("--music").is_err()

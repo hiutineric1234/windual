@@ -22,6 +22,9 @@ pub struct Extras {
     pub top: Placement,
     pub frequent: Placement,
     pub music: Placement,
+    pub capture: Placement,
+    pub notifications: Placement,
+    pub sources: crate::notices::Settings,
     pub tracking: bool,
     pub order: usize,
     pub rows: usize,
@@ -36,6 +39,9 @@ impl Default for Extras {
             top: off,
             frequent: off,
             music: Default::default(),
+            capture: off,
+            notifications: off,
+            sources: Default::default(),
             tracking: false,
             order: 0,
             rows: 5,
@@ -74,6 +80,8 @@ pub enum Widget {
     TopApps,
     Frequent,
     Music,
+    Capture,
+    Notifications,
 }
 pub const DEVICES: [Widget; 7] = [
     Widget::Performance,
@@ -108,6 +116,8 @@ impl Widget {
             Self::TopApps => "Top apps",
             Self::Frequent => "Most used",
             Self::Music => "Now playing",
+            Self::Capture => "Capture",
+            Self::Notifications => "Notifications",
         }
     }
     pub fn description(self, book: &Library) -> String {
@@ -125,6 +135,8 @@ impl Widget {
             Self::TopApps => "Rank CPU, memory and GPU".into(),
             Self::Frequent => "Visits and active time".into(),
             Self::Music => "Control the Hardware Bar player".into(),
+            Self::Capture => "Take a screenshot or record a GIF".into(),
+            Self::Notifications => "Choose which apps to show".into(),
         }
     }
     pub fn minimum(self) -> (i32, i32) {
@@ -136,6 +148,8 @@ impl Widget {
             Self::Cores | Self::Drives => (320, 148),
             Self::TopApps | Self::Frequent => (370, 232),
             Self::Music => (370, 150),
+            Self::Capture => (310, 86),
+            Self::Notifications => (338, 203),
         }
     }
     pub fn home(self, area: Bounds, origin: Bounds, scale: f32) -> Bounds {
@@ -187,25 +201,28 @@ impl Widget {
             Self::Graphics => [mx, my + step, meters, row],
             Self::Network => [mx, my + step * 2, pair, row],
             Self::Disk => [mx + pair + gap, my + step * 2, meters - pair - gap, row],
-            Self::Music => [
+            Self::Music => [x, my + 3 * step, width, px(166)],
+            // The player and Capture together line up with one Top apps panel.
+            Self::Capture => [
                 x,
-                if narrow { my + 3 * step } else { y + 3 * step },
+                my + 3 * step + px(166) + gap,
                 width,
-                px(166),
+                px(270) - px(166) - gap,
             ],
-            Self::Frequent => [
-                x,
+            Self::Frequent => [mx, my + 3 * step + px(270) + gap, meters, px(270)],
+            Self::Notifications => [
+                if narrow { x } else { mx + meters + gap },
                 if narrow {
-                    my + 3 * step + px(180)
+                    my + 3 * step + 3 * (px(270) + gap)
                 } else {
-                    y + 3 * step + px(180)
+                    my + 3 * step
                 },
-                width,
+                px(412).min(width),
                 px(270),
             ],
             Self::TopApps => [
                 mx,
-                my + 3 * step + if narrow { px(460) } else { 0 },
+                my + 3 * step + if narrow { 2 * (px(270) + gap) } else { 0 },
                 meters,
                 px(270),
             ],
@@ -234,6 +251,8 @@ impl Library {
             Widget::TopApps => Some(&self.extra.top),
             Widget::Frequent => Some(&self.extra.frequent),
             Widget::Music => Some(&self.extra.music),
+            Widget::Capture => Some(&self.extra.capture),
+            Widget::Notifications => Some(&self.extra.notifications),
             _ => self.devices.get(id.slot()?),
         }
     }
@@ -243,6 +262,8 @@ impl Library {
             Widget::TopApps => Some(&mut self.extra.top),
             Widget::Frequent => Some(&mut self.extra.frequent),
             Widget::Music => Some(&mut self.extra.music),
+            Widget::Capture => Some(&mut self.extra.capture),
+            Widget::Notifications => Some(&mut self.extra.notifications),
             _ => self.devices.get_mut(id.slot()?),
         }
     }
@@ -250,7 +271,12 @@ impl Library {
         (0..self.groups.len())
             .map(Widget::Group)
             .chain(DEVICES)
-            .chain([Widget::Frequent, Widget::Music])
+            .chain([
+                Widget::Frequent,
+                Widget::Music,
+                Widget::Capture,
+                Widget::Notifications,
+            ])
     }
     pub fn visible_widgets(&self) -> Vec<Widget> {
         if !self.pinned {
@@ -269,6 +295,8 @@ impl Library {
             &mut self.extra.top,
             &mut self.extra.frequent,
             &mut self.extra.music,
+            &mut self.extra.capture,
+            &mut self.extra.notifications,
         ]) {
             p.bounds = None;
             p.collapsed = false;
@@ -289,6 +317,11 @@ pub enum Part {
     Shortcut(Key),
     Activity,
     Media(u8),
+    Screenshot,
+    RecordGif,
+    Photo(crate::capture_link::Command),
+    NoticeApps,
+    ClearNotices,
     Resize,
     Body,
 }
@@ -471,11 +504,27 @@ mod tests {
         }
     }
     #[test]
+    fn capture_fits_below_player_beside_rankings() {
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+            let area = [-780, -2160, 3840, 2160];
+            let home = |id: Widget| id.home(area, [-766, -2100, 1227, 1001], scale);
+            let music = home(Widget::Music);
+            let top = home(Widget::TopApps);
+            let panel = home(Widget::Capture);
+            assert_eq!(panel[0], music[0]);
+            assert_eq!(panel[2], music[2]);
+            assert!(panel[1] > music[1] + music[3]);
+            assert_eq!(panel[1] + panel[3], top[1] + top[3]);
+            assert_eq!(Widget::Capture.constrain(panel, area, scale), panel);
+            assert_eq!(free_slot(panel, area, &[music, top]), panel);
+        }
+    }
+    #[test]
     fn legacy_layout_and_group_identity() {
         let mut b:Library=serde_json::from_str(r#"{"version":1,"glass":true,"list":false,"pinned":true,"groups":[{"name":"Games","hue":1,"links":[]}]}"#).unwrap();
         assert_eq!(b.visible_widgets().len(), 6);
         assert!(!b.extra.tracking && b.extra.top.hidden && b.extra.frequent.hidden);
-        assert!(!b.extra.music.hidden);
+        assert!(!b.extra.music.hidden && b.extra.capture.hidden);
         b.groups[0].widget.bounds = Some([-600, -500, 300, 160]);
         b.name_group(Some(0), "遊戲", 4).unwrap();
         b.name_group(None, "Web", 2).unwrap();

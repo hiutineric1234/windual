@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows.Forms;
 using System.Collections.Generic;
 using HardwareBar;
@@ -60,6 +61,26 @@ internal static class CaptureTests
     }
     internal static void Run(string output)
     {
+        var root=Path.GetFullPath(output);
+        Check(Windual.CapturePath(Path.Combine(root,"HardwareBar"))==Path.Combine(root,"Capture","WindualCapture.exe") &&
+            !Windual.LaunchCapture("--unknown"),"Toolbar resolves the bundled Capture app and limits launch modes");
+        var suffix="_Check_"+Guid.NewGuid().ToString("N");
+        using(var listener=new DesktopCapture(suffix))
+        using(var launcher=new DesktopCapture(suffix))
+        using(var result=new AutoResetEvent(false))
+        {
+            bool video=true;
+            Check(!launcher.Request(new[]{"--settings"}) && !launcher.Request(new[]{"--gif-test"}),
+                "Other commands leave Capture idle");
+            launcher.Request(new[]{"--capture"});
+            listener.Listen(mode=>{video=mode;result.Set();});
+            Check(result.WaitOne(2500) && !video,"A cold start keeps the requested screenshot mode");
+            launcher.Request(new[]{"--gif"});
+            Check(result.WaitOne(2500) && video,"The desktop GIF request reaches the existing selector");
+            using(var signal=EventWaitHandle.OpenExisting(@"Local\Windual_Screenshot_1"+suffix))
+                signal.Set();
+            Check(result.WaitOne(2500) && !video && !result.WaitOne(50),"Repeated desktop clicks deliver one command each");
+        }
         Check(CaptureSelection.Selection(new Point(21,54),new Point(-20,15),new Size(128,64))==
             new Rectangle(0,15,21,39),"Reverse drag is clamped to the selected monitor");
         var work=new Rectangle(-780,-1440,2478,1440);

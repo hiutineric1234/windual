@@ -12,6 +12,7 @@ pub enum Page {
     Monitor,
     TopApps,
     Frequent,
+    Notifications,
     Appearance,
     Desktop,
 }
@@ -32,6 +33,11 @@ pub enum Hit {
     AppOrder(usize),
     AppRows(usize),
     TrackUsage,
+    ToggleSource(usize),
+    ToggleText,
+    SelectedOnly,
+    ConnectWindows,
+    DisconnectWindows,
     ClearVisits,
     UsagePeriod(bool),
     UsageTime(bool),
@@ -91,6 +97,8 @@ pub struct State {
     pub live: Live,
     pub frequency: crate::frequent::History,
     pub music: crate::player::Track,
+    pub preview: Option<crate::capture_link::Preview>,
+    pub notices: crate::notices::Center,
     pub page: Page,
     pub panel: Panel,
     pub group: usize,
@@ -123,6 +131,8 @@ impl State {
             live: Live::new(),
             frequency: crate::frequent::History::open(&path),
             music: Default::default(),
+            preview: None,
+            notices: Default::default(),
             page: Page::Home,
             panel: Panel::None,
             group: 0,
@@ -434,6 +444,45 @@ impl State {
                 self.clear_search();
                 self.page = p;
                 self.group = self.current();
+                if p == Page::Notifications {
+                    self.notices.open(&self.book.extra.sources);
+                }
+            }
+            Hit::SelectedOnly => {
+                self.scroll = 0.;
+                self.notices.selected_only = !self.notices.selected_only;
+            }
+            Hit::ConnectWindows => self.notices.connect(),
+            Hit::ToggleSource(_) | Hit::ToggleText | Hit::DisconnectWindows => {
+                let old = self.book.extra.sources.clone();
+                let cfg = &mut self.book.extra.sources;
+                match hit {
+                    Hit::ToggleSource(i) => {
+                        if let Some(item) = self.notices.sources.get(i) {
+                            if !item.id.starts_with("windual:")
+                                && !self.notices.windows
+                                && !cfg.allows(&item.id)
+                            {
+                                self.notice("Allow notification access first.");
+                                return Request::None;
+                            }
+                            cfg.toggle(item.clone());
+                        }
+                    }
+                    Hit::ToggleText => cfg.text = !cfg.text,
+                    Hit::DisconnectWindows => {
+                        cfg.selected.clear();
+                        cfg.text = false;
+                    }
+                    _ => {}
+                }
+                if self.book.save(&self.target).is_err() {
+                    self.book.extra.sources = old;
+                    self.notice("Couldn't save notification settings.");
+                } else {
+                    self.undo = None;
+                    self.notices.changed(&self.book.extra.sources);
+                }
             }
             Hit::Layout(list) => {
                 let prior = self.book.list;

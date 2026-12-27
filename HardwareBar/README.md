@@ -31,14 +31,13 @@ Use **+** beside the camera. Select a tool to add it, then click its icon to ope
 
 ### Screenshots and GIFs
 
-1. Click the camera. Drag a rectangle on either display or click **Full screen** on that display. **S** chooses a screenshot, **G** chooses a GIF, **Tab** switches modes and **Space** moves the selection bar. **Esc** or a right-click cancels.
-2. For a GIF, select the area and check the output size. The pointer button includes or hides the cursor. Click **Record** for a two-second countdown. **Stop** opens the editor. **×** discards the recording. Clips are silent and limited to 15 seconds or 64 MB of compressed frames. Large regions scale down to a maximum of 1,280 pixels on the long side and about 0.92 megapixels. The recorder targets 10 frames per second and merges identical frames.
-3. Use **Crop**, **Pen**, **Arrow**, **Box**, **Text** or **Cover**. A solid cover hides the original pixels in the exported image. **Ctrl+Z** and **Ctrl+Y** undo and redo. Use the mouse wheel to zoom and the middle button to pan. On a GIF, drag the ends of the timeline to trim. All image edits apply to every remaining frame.
-4. Use **Copy** or **Ctrl+C** to paste an image into another app. **Copy GIF** puts the animation on the clipboard as a file. **Copy frame** copies a still. If the receiving app accepts only still images, use **Save as** and attach the GIF. **Ctrl+S** opens Save as.
+Choose **New screenshot** or **Record GIF…** from the camera menu. The full suite opens [Windual Capture](../Capture/README.md), the Rust editor shared with Luma. The toolbar includes a built-in editor for installations without the Rust app.
 
-![Windual capture editor with a generated sample](../docs/capture.png)
+Pin **Luma → Widgets → Tools → Capture → + Add** to see each result in the desktop widget. Click **Screenshot** and drag a rectangle on either display. For a GIF, choose an area, click **Record** and then **Stop**. The widget offers **Copy**, **Edit**, **Save as** and **Clear**. Without an available widget, the editor opens on the selected screen.
 
-Still images use native pixels and save as PNG. The editor does not upload captures. Copying a GIF writes a temporary file to `%TEMP%\Windual\Copied GIFs` so pasted attachments continue working after the editor closes. The next GIF copy removes files created by Windual in this location that are more than a day old. Recording stops on display changes or session lock.
+![Windual Capture with a generated sample](../docs/capture.png)
+
+Use `HardwareBar.exe --capture` or `HardwareBar.exe --gif` for Windows shortcuts. Both commands work with a running toolbar or start it as needed. See the [Capture guide](../Capture/README.md) for the editing tools, copy formats and recording limits.
 
 **Shortcuts → Screenshot tool** or **right-click camera → Default camera action** lets you choose Windual, PicPick or Windows Snipping Tool. PicPick uses its own Region shortcut under **Options → Hotkeys**. Choose a Print Screen combination. If PicPick is closed, the first capture can take a few seconds.
 

@@ -18,7 +18,7 @@ pub fn draw_widget(p: &Canvas, s: &State, id: Widget, w: f32, h: f32, ui: Intera
     v.widget_panel(id, ui)
 }
 
-fn hue(book: &Library, id: Widget) -> Color {
+pub(super) fn hue(book: &Library, id: Widget) -> Color {
     match id {
         Widget::Group(i) => GROUP[book.groups[i].hue % GROUP.len()],
         Widget::Performance => LINES[0],
@@ -30,6 +30,8 @@ fn hue(book: &Library, id: Widget) -> Color {
         Widget::TopApps => LINES[0],
         Widget::Frequent => LINES[1],
         Widget::Music => LINES[4],
+        Widget::Capture => 0xffa4c5ff,
+        Widget::Notifications => 0xffffcb88,
     }
 }
 #[derive(Copy, Clone)]
@@ -250,7 +252,9 @@ impl View<'_> {
                 p.fill(rect(w - 6., y, 2.7, thumb), 1.3, rgba(c, 134));
             }
         } else {
-            targets.add(area, Part::Activity);
+            if !matches!(id, Widget::Notifications | Widget::Capture | Widget::Music) {
+                targets.add(area, Part::Activity);
+            }
             use Signal::*;
             match id {
                 Widget::Performance => self.measures(area, &[Cpu, Ram, Gpu]),
@@ -262,6 +266,8 @@ impl View<'_> {
                 Widget::TopApps => self.usage_table(area.inset(10.), true),
                 Widget::Frequent => self.history_table(area.inset(10.), true),
                 Widget::Music => self.music_view(area, ui, &mut targets),
+                Widget::Capture => self.capture_view(area, ui, &mut targets),
+                Widget::Notifications => self.notifications_view(area, ui, &mut targets),
                 Widget::Group(_) => {}
             }
         }
@@ -280,6 +286,234 @@ impl View<'_> {
             }
         }
         targets
+    }
+    fn capture_view(&self, area: Rect, ui: Interaction, targets: &mut Targets) {
+        let p = self.p;
+        let area = if let Some(pic) = self.s.preview.as_ref() {
+            if area.h < 160. {
+                self.preview_view(area, ui, targets, pic, true);
+                return;
+            }
+            self.preview_view(
+                rect(area.x, area.y + 56., area.w, area.h - 56.),
+                ui,
+                targets,
+                pic,
+                false,
+            );
+            rect(area.x, area.y, area.w, 56.)
+        } else {
+            area
+        };
+        let tint = hue(&self.s.book, Widget::Capture);
+        let width = (area.w - 32.) / 2.;
+        let height = (area.h - 16.).min(56.);
+        for (i, (part, icon, label)) in [
+            (Part::Screenshot, '\u{e722}', "Screenshot"),
+            (Part::RecordGif, '\u{e714}', "Record GIF"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let primary = part == Part::Screenshot;
+            let hot = ui.hover == Some(part);
+            let pressed = hot && ui.pressed == Some(part);
+            let rect_btn = rect(
+                area.x + 11. + (width + 10.) * i as f32,
+                area.cy() - height / 2.,
+                width,
+                height,
+            );
+            targets.add(rect_btn, part);
+            let r = rect_btn.inset(if pressed { 1.5 } else { 0. });
+            let ink = if primary { 0xff201935 } else { INK };
+            if primary {
+                let light = if hot { 0.32 } else { 0.08 };
+                p.gradient(r, 10., mix(tint, INK, light), mix(self.accent, INK, light));
+            } else {
+                p.fill(r, 10., rgba(tint, if hot { 56 } else { 23 }));
+            }
+            p.stroke(r.inset(0.5), 10., rgba(INK, if hot { 105 } else { 48 }), 1.);
+            let small = r.w < 158.;
+            let offset = if small { 50. } else { 54. };
+            let x = r.cx() - offset;
+            p.glyph(
+                rect(x, r.y, 21., r.h),
+                icon,
+                if small { 16. } else { 18. },
+                if primary { ink } else { tint },
+            );
+            p.label(
+                rect(x + 28., r.y, r.r() - x - 30., r.h),
+                label,
+                if small { 13. } else { 14.5 },
+                610,
+                ink,
+                0,
+            );
+        }
+    }
+    fn preview_view(
+        &self,
+        r: Rect,
+        ui: Interaction,
+        targets: &mut Targets,
+        pic: &crate::capture_link::Preview,
+        compact: bool,
+    ) {
+        use crate::capture_link::{Command as Action, BUSY, COPIED, SAVED};
+        let p = self.p;
+        let color = hue(&self.s.book, Widget::Capture);
+        let gif = pic.duration > 0;
+        let side = !compact && r.w >= 470. && r.h >= 213.;
+        let thumb = if compact {
+            rect(
+                r.x + 10.,
+                r.y + 6.,
+                (r.w - 234.).clamp(56., 196.),
+                r.h - 12.,
+            )
+        } else if side {
+            rect(r.x + 11., r.y + 1., r.w - 191., r.h - 12.)
+        } else {
+            rect(r.x + 11., r.y + 1., r.w - 22., r.h - 55.)
+        };
+        let edit = Part::Photo(Action::Edit);
+        targets.add(thumb, edit);
+        p.fill(thumb, 10., 0xab080711);
+        let fit = ((thumb.w - 6.) / pic.tw as f32).min((thumb.h - 6.) / pic.th as f32);
+        let (w, h) = (fit * pic.tw as f32, fit * pic.th as f32);
+        let image = rect(thumb.cx() - w / 2., thumb.cy() - h / 2., w, h);
+        p.image(image, pic.tw, pic.th, &pic.pixels);
+        p.stroke(
+            thumb,
+            10.,
+            if ui.hover == Some(edit) {
+                color
+            } else {
+                0x30ffffff
+            },
+            1.,
+        );
+        let info = if gif {
+            format!("GIF   ·   {:.1}s", pic.duration as f32 / 1000.)
+        } else {
+            "PNG".into()
+        };
+        let status = match pic.status {
+            COPIED => "Copied",
+            SAVED => "Saved",
+            BUSY => "Working…",
+            _ => &info,
+        };
+        let x = thumb.r() + 12.;
+        let space = r.r() - x - 13.;
+        if side {
+            p.label(
+                rect(x + 2., r.y + 2., space, 26.),
+                status,
+                14.,
+                650,
+                if matches!(pic.status, COPIED | SAVED) {
+                    MINT
+                } else {
+                    color
+                },
+                0,
+            );
+            p.label(
+                rect(x + 2., r.y + 27., space, 22.),
+                &format!("{} × {}", pic.width, pic.height),
+                12.5,
+                470,
+                TEXT,
+                0,
+            );
+        }
+        let options = [
+            (
+                Part::Photo(Action::Copy),
+                '\u{e8c8}',
+                if pic.status == COPIED {
+                    "Copied"
+                } else if gif {
+                    "Copy GIF"
+                } else {
+                    "Copy"
+                },
+            ),
+            (edit, '\u{e70f}', "Edit"),
+            (Part::Photo(Action::Save), '\u{e74e}', "Save as"),
+            (Part::Photo(Action::Dismiss), '\u{e711}', "Clear"),
+            (Part::Screenshot, '\u{e722}', "Screenshot"),
+            (Part::RecordGif, '\u{e714}', "Record GIF"),
+        ];
+        for (i, (part, icon, title)) in options
+            .into_iter()
+            .take(if compact { 6 } else { 4 })
+            .enumerate()
+        {
+            let k = i as f32;
+            let b = if side {
+                let step = ((r.h - 62.) / 4.).min(45.);
+                rect(x, r.y + 54. + step * k, space, step - 6.)
+            } else if compact {
+                let step = space / 6.;
+                rect(x + k * step, r.cy() - 17., step - 3., 34.)
+            } else {
+                let step = (r.w - 18.) / 4.;
+                rect(r.x + 11. + step * k, r.b() - 46., step - 5., 35.)
+            };
+            if pic.status != BUSY || part == edit {
+                targets.add(b, part);
+            }
+            let hot = ui.hover == Some(part);
+            let b = b.inset(if hot && ui.pressed == Some(part) {
+                1.
+            } else {
+                0.
+            });
+            let primary = i == 0;
+            let ink = if primary {
+                FIELD
+            } else if i == 3 && hot {
+                SALMON
+            } else {
+                INK
+            };
+            p.fill(
+                b,
+                8.,
+                if primary {
+                    if pic.status == COPIED {
+                        MINT
+                    } else if hot {
+                        INK
+                    } else {
+                        self.accent
+                    }
+                } else if hot {
+                    0x2fffffff
+                } else {
+                    0x14ffffff
+                },
+            );
+            if compact {
+                p.glyph(b, icon, 15., ink);
+            } else if b.w > 109. {
+                p.glyph(rect(b.x + 9., b.y, 23., b.h), icon, 15., ink);
+                p.label(
+                    rect(b.x + 35., b.y, b.w - 39., b.h),
+                    title,
+                    13.,
+                    600,
+                    ink,
+                    0,
+                );
+            } else {
+                p.label(b, title, 12., 600, ink, 1);
+            }
+        }
     }
     fn music_view(&self, area: Rect, ui: Interaction, targets: &mut Targets) {
         let player = &self.s.music;
