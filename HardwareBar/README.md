@@ -22,22 +22,24 @@ GPU readings depend on the driver. Load represents the busiest engine on the sel
 
 Use **+** beside the camera. Select a tool to add it, then click its icon to open it. Select **Added** to remove it. The tool stays removed when you restart. Adding Clipboard never starts clipboard collection.
 
-- **Screenshot** opens the [Windual capture tool](#screenshots-and-gifs). Right-click the camera for quick access to recording, the open preview and alternate capture tools.
+- **Screenshot** opens the [Windual capture bar](#capture-and-print-screen). Right-click the camera for individual modes, the open preview, the keyboard shortcut and alternate capture tools.
 - **Clipboard history** is off until you enable it. It remembers up to 20 new text copies in memory. Type to filter, click an entry to copy, and paste with Ctrl + V. The × removes an entry. The list clears on lock, exit or disabling history. Windows clipboard history is independent. Sensitive text may appear if the copying app does not mark it for exclusion.
 - **Find an app** searches app and file shortcuts, including the Start menu and desktop. Enter launches the first result.
 - To pin your own shortcut, use **+ → App, file, folder or website**. You can also drag files or folders onto the bar. Right-click a shortcut to edit, move or unpin it. Unpinning leaves the original file intact.
 - **Position shortcut** moves an icon to a different spot. Pick **Shortcuts** to return it beside the camera. It appears in only one place. Extra icons go into **…** when space runs out.
 - If the camera or **+** is hidden, open the **Shortcuts** menu to restore it. **Manage shortcuts** opens the same picker as **+**.
 
-### Screenshots and GIFs
+### Capture and Print Screen
 
-Choose **New screenshot** or **Record GIF…** from the camera menu. The full suite opens [Windual Capture](../Capture/README.md), the Rust editor shared with Luma. The toolbar includes a built-in editor for installations without the Rust app.
+Click the camera to open [Windual Capture](../Capture/README.md). **Record video** is selected first. Choose **Screenshot** or **Record GIF** to switch. Right-click the camera to open a mode directly. The toolbar has a fallback screenshot and GIF editor if the separate Rust app is missing.
 
-Pin **Luma → Widgets → Tools → Capture → + Add** to see each result in the desktop widget. Click **Screenshot** and drag a rectangle on either display. For a GIF, choose an area, click **Record** and then **Stop**. The widget offers **Copy**, **Edit**, **Save as** and **Clear**. Without an available widget, the editor opens on the selected screen.
+To open the same selector from another app, right-click the camera and choose **Capture shortcut → Print Screen** or **Ctrl + Print Screen**. You can also use **Shortcuts → Capture shortcut** in the toolbar menu. New installations start with the shortcut **Off**. Windows reserves the chosen combination while Hardware Bar is running with Windual as the default camera. If it is taken, select the other combination or free the key in the app that owns it. Changing the camera provider or choosing **Off** releases the key.
 
-![Windual Capture with a generated sample](../docs/capture.png)
+![Windual Capture with MP4 selected](../docs/capture-modes.png)
 
-Use `HardwareBar.exe --capture` or `HardwareBar.exe --gif` for Windows shortcuts. Both commands work with a running toolbar or start it as needed. See the [Capture guide](../Capture/README.md) for the editing tools, copy formats and recording limits.
+Select an area on either monitor. MP4 and GIF wait for **Record**. For MP4, select **Silent**, **System audio**, **Microphone** or **Both**. Click **Stop** to preview. Choose **Save as** to keep a video before you replace the preview. Pin **Luma → Widgets → Tools → Capture → + Add** to preview the result. The [Capture guide](../Capture/README.md) covers editing, stickers and recording limits.
+
+Use `HardwareBar.exe --capture` or `HardwareBar.exe --gif` for Windows shortcuts. Both commands work with a running toolbar or start it as needed. `HardwareBar.exe --video` launches the Rust selector directly.
 
 **Shortcuts → Screenshot tool** or **right-click camera → Default camera action** lets you choose Windual, PicPick or Windows Snipping Tool. PicPick uses its own Region shortcut under **Options → Hotkeys**. Choose a Print Screen combination. If PicPick is closed, the first capture can take a few seconds.
 
@@ -127,7 +129,7 @@ These taps were trimmed, pitch-adjusted and layered from an original Sound recor
 
 ## Build and test
 
-Use **Build.cmd** inside this folder with Hardware Bar closed, or build [both programs](../README.md#build-and-run). The C# build uses the Windows 11 x64 .NET Framework compiler, Windows media sessions and WPF for local playback. The WAVs and icon are embedded in HardwareBar.exe.
+Use **Build.cmd** inside this folder with Hardware Bar closed, or build the [full suite](../README.md#build-and-run). The C# build uses the Windows 11 x64 .NET Framework compiler, Windows media sessions and WPF for local playback. The WAVs and icon are embedded in HardwareBar.exe.
 
 **Build.cmd test** runs counter and rendering tests, including capture, GIF, grouping and layout checks. These use local hardware counters, network and audio devices. Results and example renders go to `%TEMP%\Windual\HardwareBar-Checks`.
 

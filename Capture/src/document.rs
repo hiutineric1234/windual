@@ -155,6 +155,7 @@ pub struct Document {
     pub first: usize,
     pub last: usize,
     pub revision: u32,
+    pub sticker: bool,
     pub history: Vec<Edit>,
     pub cursor: usize,
 }
@@ -172,6 +173,7 @@ impl Document {
             first: 0,
             last: 0,
             revision: 1,
+            sticker: false,
             history: Vec::new(),
             cursor: 0,
         }
@@ -195,6 +197,7 @@ impl Document {
             frames: Arc::new(frames),
             crop: Area::new(0, 0, w as i32, h as i32),
             revision: 1,
+            sticker: false,
             history: Vec::new(),
             cursor: 0,
         })
@@ -343,6 +346,20 @@ impl Document {
         })
     }
     pub fn preview(&self, status: u32) -> Result<link::Preview, String> {
+        if self.sticker {
+            let tile = crate::sticker::square(&self.rendered(self.first)?)?;
+            return Ok(link::Preview {
+                kind: link::Kind::Sticker,
+                id: self.id,
+                width: 512,
+                height: 512,
+                tw: tile.w,
+                th: tile.h,
+                duration: self.duration(),
+                status,
+                pixels: tile.pixels,
+            });
+        }
         let (w, h) = (self.crop.w as u32, self.crop.h as u32);
         let scale = (link::MAX_W as f32 / w as f32)
             .min(link::MAX_H as f32 / h as f32)
@@ -358,6 +375,7 @@ impl Document {
         self.draw(&p, &src, rect(0., 0., tw as f32, th as f32))?;
         p.finish().map_err(|e| e.to_string())?;
         Ok(link::Preview {
+            kind: link::Kind::Picture,
             id: self.id,
             width: w,
             height: h,
@@ -408,17 +426,55 @@ pub fn encode_frame(image: &Image) -> Frame<'static> {
 pub enum Signal {
     Finish,
     Cancel,
+    Pause,
+    Resume,
 }
-pub const LIMIT: u64 = 15000;
+pub const LIMIT: u64 = 15_000;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum GifPreset {
+    #[default]
+    High,
+    Hd,
+    Small,
+    Sticker,
+}
+impl GifPreset {
+    pub fn limit(self) -> u64 {
+        if self == Self::Sticker {
+            crate::sticker::LIMIT as u64
+        } else {
+            LIMIT
+        }
+    }
+    pub fn size(self, area: Area) -> (i32, i32) {
+        let (long, short) = match self {
+            Self::High => (1920, 1080),
+            Self::Hd => (1280, 720),
+            Self::Small => (854, 480),
+            Self::Sticker => (480, 480),
+        };
+        let scale = (long as f64 / area.w.max(area.h).max(1) as f64)
+            .min(short as f64 / area.w.min(area.h).max(1) as f64)
+            .min(1.);
+        (
+            (area.w as f64 * scale).round().max(1.) as i32,
+            (area.h as f64 * scale).round().max(1.) as i32,
+        )
+    }
+}
 // The worker is never started by a screenshot request or just selecting an area.
 pub fn record(
     area: Area,
     pointer: bool,
+    preset: GifPreset,
     rx: std::sync::mpsc::Receiver<Signal>,
 ) -> Result<Vec<Frame<'static>>, String> {
-    record_from(rx, || Image::capture(area, pointer, true))
+    let mut grabber = crate::screen::Grabber::new(area, preset.size(area), pointer)?;
+    record_from(preset.limit(), rx, || grabber.image())
 }
 fn record_from(
+    limit: u64,
     rx: std::sync::mpsc::Receiver<Signal>,
     mut capture: impl FnMut() -> Result<Image, String>,
 ) -> Result<Vec<Frame<'static>>, String> {
@@ -429,7 +485,9 @@ fn record_from(
     let mut stamps = vec![];
     loop {
         let elapsed = start.elapsed().as_millis() as u64;
-        if elapsed >= LIMIT {
+        // A GIF frame is shown for at least 20 ms. A late final capture
+        // must not push a ten-second sticker over its export limit.
+        if limit.saturating_sub(elapsed) < 20 {
             break;
         }
         let src = capture()?;
@@ -443,16 +501,17 @@ fn record_from(
             stamps.push(elapsed);
             prior = Some(src);
         }
-        let next = Duration::from_millis((elapsed + 100).min(LIMIT));
+        let next = Duration::from_millis((elapsed + 100).min(limit));
         match rx.recv_timeout(next.saturating_sub(start.elapsed())) {
             Ok(Signal::Finish) => break,
             Ok(Signal::Cancel) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 return Err("Cancelled".into())
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Ok(Signal::Pause | Signal::Resume)
+            | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
-    stamps.push((start.elapsed().as_millis() as u64).min(LIMIT));
+    stamps.push((start.elapsed().as_millis() as u64).min(limit));
     for (i, frame) in frames.iter_mut().enumerate() {
         frame.delay = ((stamps[i + 1] + 5) / 10 - (stamps[i] + 5) / 10).clamp(2, 1500) as u16;
     }
@@ -481,7 +540,7 @@ mod tests {
     fn timed_recorder_merges_pauses_and_respects_cancel() {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut n = 0;
-        let frames = record_from(rx, || {
+        let frames = record_from(LIMIT, rx, || {
             n += 1;
             if n == 4 {
                 tx.send(Signal::Finish).unwrap();
@@ -493,7 +552,7 @@ mod tests {
         assert!(frames[0].delay >= 19);
         let (t, r) = std::sync::mpsc::channel();
         assert_eq!(
-            record_from(r, || {
+            record_from(LIMIT, r, || {
                 t.send(Signal::Cancel).unwrap();
                 Ok(fixture(80, 44, 0))
             })

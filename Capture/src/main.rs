@@ -14,9 +14,11 @@ mod output;
 mod paint;
 mod runtime;
 mod screen;
+mod sticker;
 #[cfg(test)]
 mod tests;
 mod ui;
+mod video;
 fn main() {
     runtime::launch();
 }

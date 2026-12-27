@@ -306,11 +306,12 @@ impl View<'_> {
             area
         };
         let tint = hue(&self.s.book, Widget::Capture);
-        let width = (area.w - 32.) / 2.;
+        let width = (area.w - 38.) / 3.;
         let height = (area.h - 16.).min(56.);
         for (i, (part, icon, label)) in [
             (Part::Screenshot, '\u{e722}', "Screenshot"),
-            (Part::RecordGif, '\u{e714}', "Record GIF"),
+            (Part::RecordGif, '\u{e8b9}', "Record GIF"),
+            (Part::RecordVideo, '\u{e714}', "Record video"),
         ]
         .into_iter()
         .enumerate()
@@ -319,7 +320,7 @@ impl View<'_> {
             let hot = ui.hover == Some(part);
             let pressed = hot && ui.pressed == Some(part);
             let rect_btn = rect(
-                area.x + 11. + (width + 10.) * i as f32,
+                area.x + 11. + (width + 8.) * i as f32,
                 area.cy() - height / 2.,
                 width,
                 height,
@@ -334,8 +335,34 @@ impl View<'_> {
                 p.fill(r, 10., rgba(tint, if hot { 56 } else { 23 }));
             }
             p.stroke(r.inset(0.5), 10., rgba(INK, if hot { 105 } else { 48 }), 1.);
-            let small = r.w < 158.;
-            let offset = if small { 50. } else { 54. };
+            if r.w < 121. {
+                p.label(r, label, if r.w < 100. { 12. } else { 13. }, 610, ink, 1);
+                continue;
+            }
+            let small = r.w < 150.;
+            let offset = match part {
+                Part::RecordGif => {
+                    if small {
+                        45.
+                    } else {
+                        50.
+                    }
+                }
+                Part::RecordVideo => {
+                    if small {
+                        53.
+                    } else {
+                        58.
+                    }
+                }
+                _ => {
+                    if small {
+                        50.
+                    } else {
+                        54.
+                    }
+                }
+            };
             let x = r.cx() - offset;
             p.glyph(
                 rect(x, r.y, 21., r.h),
@@ -364,6 +391,9 @@ impl View<'_> {
         use crate::capture_link::{Command as Action, BUSY, COPIED, SAVED};
         let p = self.p;
         let color = hue(&self.s.book, Widget::Capture);
+        let cached = pic.kind == crate::capture_link::Kind::CachedMovie;
+        let movie = cached || pic.kind == crate::capture_link::Kind::Movie;
+        let sticker = pic.kind == crate::capture_link::Kind::Sticker;
         let gif = pic.duration > 0;
         let side = !compact && r.w >= 470. && r.h >= 213.;
         let thumb = if compact {
@@ -378,13 +408,37 @@ impl View<'_> {
         } else {
             rect(r.x + 11., r.y + 1., r.w - 22., r.h - 55.)
         };
-        let edit = Part::Photo(Action::Edit);
+        let edit = Part::Photo(if movie { Action::Play } else { Action::Edit });
         targets.add(thumb, edit);
         p.fill(thumb, 10., 0xab080711);
         let fit = ((thumb.w - 6.) / pic.tw as f32).min((thumb.h - 6.) / pic.th as f32);
         let (w, h) = (fit * pic.tw as f32, fit * pic.th as f32);
         let image = rect(thumb.cx() - w / 2., thumb.cy() - h / 2., w, h);
         p.image(image, pic.tw, pic.th, &pic.pixels);
+        if movie {
+            let radius = (thumb.h * 0.35).min(23.);
+            p.dot(
+                thumb.cx(),
+                thumb.cy(),
+                radius,
+                if ui.hover == Some(edit) {
+                    color
+                } else {
+                    0xe31a172b
+                },
+            );
+            p.glyph(
+                rect(
+                    thumb.cx() - radius + 1.,
+                    thumb.cy() - radius,
+                    radius * 2.,
+                    radius * 2.,
+                ),
+                '\u{e768}',
+                radius * 0.8,
+                if ui.hover == Some(edit) { FIELD } else { INK },
+            );
+        }
         p.stroke(
             thumb,
             10.,
@@ -395,7 +449,14 @@ impl View<'_> {
             },
             1.,
         );
-        let info = if gif {
+        let info = if movie {
+            format!(
+                "MP4  ·  {}",
+                crate::player::stamp(pic.duration as f64 / 1000.)
+            )
+        } else if sticker {
+            "WebP sticker".into()
+        } else if gif {
             format!("GIF   ·   {:.1}s", pic.duration as f32 / 1000.)
         } else {
             "PNG".into()
@@ -423,34 +484,57 @@ impl View<'_> {
             );
             p.label(
                 rect(x + 2., r.y + 27., space, 22.),
-                &format!("{} × {}", pic.width, pic.height),
+                &format!(
+                    "{} × {}{}",
+                    pic.width,
+                    pic.height,
+                    if cached { "  ·  Unsaved" } else { "" }
+                ),
                 12.5,
                 470,
                 TEXT,
                 0,
             );
         }
+        let copy = (
+            Part::Photo(Action::Copy),
+            '\u{e8c8}',
+            if pic.status == COPIED {
+                "Copied"
+            } else if movie {
+                "Copy file"
+            } else if sticker {
+                "Copy WebP"
+            } else if gif {
+                "Copy GIF"
+            } else {
+                "Copy"
+            },
+        );
         let options = [
-            (
-                Part::Photo(Action::Copy),
-                '\u{e8c8}',
-                if pic.status == COPIED {
-                    "Copied"
-                } else if gif {
-                    "Copy GIF"
-                } else {
-                    "Copy"
-                },
-            ),
-            (edit, '\u{e70f}', "Edit"),
-            (Part::Photo(Action::Save), '\u{e74e}', "Save as"),
+            if movie {
+                (edit, '\u{e768}', "Play video")
+            } else {
+                copy
+            },
+            if movie {
+                copy
+            } else {
+                (edit, '\u{e70f}', "Edit")
+            },
+            if movie && !cached {
+                (Part::Photo(Action::Folder), '\u{e8b7}', "Folder")
+            } else {
+                (Part::Photo(Action::Save), '\u{e74e}', "Save as")
+            },
             (Part::Photo(Action::Dismiss), '\u{e711}', "Clear"),
             (Part::Screenshot, '\u{e722}', "Screenshot"),
-            (Part::RecordGif, '\u{e714}', "Record GIF"),
+            (Part::RecordGif, '\u{e8b9}', "Record GIF"),
+            (Part::RecordVideo, '\u{e714}', "Record video"),
         ];
         for (i, (part, icon, title)) in options
             .into_iter()
-            .take(if compact { 6 } else { 4 })
+            .take(if compact { 7 } else { 4 })
             .enumerate()
         {
             let k = i as f32;
@@ -458,7 +542,7 @@ impl View<'_> {
                 let step = ((r.h - 62.) / 4.).min(45.);
                 rect(x, r.y + 54. + step * k, space, step - 6.)
             } else if compact {
-                let step = space / 6.;
+                let step = space / 7.;
                 rect(x + k * step, r.cy() - 17., step - 3., 34.)
             } else {
                 let step = (r.w - 18.) / 4.;
@@ -473,7 +557,13 @@ impl View<'_> {
             } else {
                 0.
             });
-            let primary = i == 0;
+            let primary = if movie && pic.status == COPIED {
+                i == 1
+            } else if cached {
+                i == 2
+            } else {
+                i == 0
+            };
             let ink = if primary {
                 FIELD
             } else if i == 3 && hot {

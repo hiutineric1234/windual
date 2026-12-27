@@ -11,6 +11,7 @@
 /HardwareBar/*.log
 
 # User data stays out of source control
+/.codex-attachments/
 /HardwareBar/layout.txt
 /HardwareBar/shortcuts.txt
 /HardwareBar/rates.csv

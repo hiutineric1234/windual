@@ -55,7 +55,7 @@ namespace HardwareBar
             return false;
         }
 
-        public static async void Capture()
+        public static async void Capture(Action<Keys[]> prepare=null,Action finished=null)
         {
             if(pending)return;
             pending=true;
@@ -63,6 +63,7 @@ namespace HardwareBar
             {
                 if(!Installed)throw new InvalidOperationException(
                     "PicPick was not found. Right-click the bar and select Screenshot tool to switch apps.");
+                if(prepare!=null && File.Exists(Ini))prepare(RegionKeys(File.ReadLines(Ini)));
                 if(!Running())
                 {
                     using(Process.Start(new ProcessStartInfo(Exe,"/startup") {
@@ -78,9 +79,10 @@ namespace HardwareBar
                 if((Control.ModifierKeys&(Keys.Control|Keys.Shift|Keys.Alt))!=0)
                     throw new InvalidOperationException("Release Ctrl, Alt and Shift before clicking the camera.");
                 Host.SendChord(keys);
+                if(finished!=null)await Task.Delay(150);
             }
             catch(Exception ex) { MessageBox.Show(ex.Message,"Hardware Bar · PicPick"); }
-            finally { pending=false; }
+            finally { pending=false; if(finished!=null)finished(); }
         }
     }
 }

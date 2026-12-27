@@ -1,7 +1,7 @@
 [package]
 name = "windual-capture"
 version = "0.1.0"
-description = "Windual's native Windows screenshot editor and GIF recorder"
+description = "Windual's native Windows screenshot editor, GIF and MP4 recorder"
 edition = "2021"
 
 [[bin]]
@@ -10,9 +10,12 @@ path = "src/main.rs"
 
 [dependencies]
 gif = "0.14"
+libwebp-sys = { version = "0.14.5", default-features = false, features = ["std"] }
 png = "0.18"
 windows-numerics = "0.3"
 windows = { version = "0.62", features = [
+    "Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant", "Win32_System_Performance",
     "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Direct2D",
     "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Threading",

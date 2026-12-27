@@ -172,16 +172,26 @@ namespace HardwareBar
             }
             catch(InvalidOperationException){} // The bar was closing when the signal arrived.
         }
+        void VideoSelector()
+        {
+            ClosePanel();
+            if(!Windual.LaunchCapture("--video"))
+                MessageBox.Show("Could not open Windual Capture. Check the Capture folder.","Windual");
+        }
         internal void Camera(Screen screen)
         {
             ClosePanel();
-            if(Config.WindualCapture)SelectArea(screen,false);
+            if(Config.WindualCapture)
+            {
+                if(Windual.CaptureAvailable)VideoSelector();
+                else SelectArea(screen,false);
+            }
             else if(Config.UsePicPick)PicPick.Capture();
             else Host.KeysWin(Keys.S,shift:true);
         }
         void CameraProviders(ToolStripItemCollection list)
         {
-            Add(list,"Windual · Screenshot and GIF",()=>Change(()=>{
+            Add(list,Windual.CaptureAvailable?"Windual · Video, screenshot and GIF":"Windual · Screenshot and GIF",()=>Change(()=>{
                 Config.WindualCapture=true;Config.Hidden.Remove(Item.Screenshot);
             }),Config.WindualCapture);
             Add(list,"PicPick · Region",()=>Change(()=>{
@@ -197,12 +207,14 @@ namespace HardwareBar
             if(menu!=null)menu.Dispose();
             menu=BarMenuRenderer.CreateMenu();
             var list=menu.Items;
+            if(Windual.CaptureAvailable)Add(list,"Record video…",VideoSelector);
             Add(list,"New screenshot",()=>SelectArea(screen,false));
             Add(list,"Record GIF…",()=>SelectArea(screen,true));
             if(Studio.HasPreview)Add(list,"Open preview",Studio.Preview);
             else if(Windual.CaptureOpen)Add(list,"Open preview",()=>Windual.LaunchCapture("--edit"));
             list.Add(new ToolStripSeparator());
-            if(PicPick.Installed)Add(list,"Capture with PicPick",PicPick.Capture);
+            if(PicPick.Installed)Add(list,"Capture with PicPick",CaptureWithPicPick);
+            CaptureKeyMenu(list);
             CameraProviders(Add(list,"Default camera action").DropDownItems);
             BarMenuRenderer.ShowHere(menu,point);
         }

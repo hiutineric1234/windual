@@ -147,6 +147,7 @@ pub fn capture(action: crate::capture_link::Command, id: u32) -> std::result::Re
     let arg = match action {
         Action::Screenshot => "--capture",
         Action::Gif => "--gif",
+        Action::Video => "--video",
         _ => return Err("Capture closed. Take a new screenshot.".into()),
     };
     if let Some(exe) = link::sibling(link::CAPTURE).filter(|path| path.is_file()) {

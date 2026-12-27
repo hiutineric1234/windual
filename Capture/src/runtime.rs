@@ -1,4 +1,4 @@
-//! One Rust process owns the selector, GIF controls, original pixels and editor.
+//! One Rust process owns the selector, recording controls, preview and editor.
 //! The desktop receives only a display-sized copy, via a bounded local message.
 use crate::{
     document::{self, Document, Signal},
@@ -8,12 +8,16 @@ use crate::{
     output::{self, Payload},
     paint::Canvas,
     screen::{Area, Image, Screen},
-    ui::{Action, Phase, Ui},
+    ui::{Action, Mode, Phase, Setup, Ui},
+    video,
 };
 use std::{
     cell::RefCell,
     mem::size_of,
-    sync::mpsc::{self, Receiver, Sender, TryRecvError},
+    sync::{
+        mpsc::{self, Receiver, Sender, TryRecvError},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 use windows::{
@@ -141,25 +145,41 @@ struct Picker {
     anchor: Option<(i32, i32)>,
     selection: Option<Area>,
 }
+enum Recorded {
+    Gif(Vec<gif::Frame<'static>>, bool),
+    Movie(video::Clip, Image),
+}
 struct Recording {
     window: Popup,
     ui: Ui,
     source: Area,
+    work: Area,
+    exclude: bool,
     scale: f32,
-    show_cursor: bool,
+    setup: Setup,
     countdown: Option<Instant>,
     started: Option<Instant>,
-    result: Option<Receiver<Reply<Vec<gif::Frame<'static>>>>>,
+    result: Option<Receiver<Reply<Recorded>>>,
     control: Option<Sender<Signal>>,
+    progress: Arc<video::Progress>,
+    paused: bool,
 }
 impl Recording {
     fn phase(&self) -> Phase {
         if let Some(start) = self.started {
-            return if self.control.is_some() {
-                Phase::Live(start.elapsed().as_millis() as u64)
-            } else {
-                Phase::Finishing
-            };
+            if self.control.is_none() {
+                return Phase::Finishing;
+            }
+            if self.setup.mode == Mode::Video {
+                if !self.progress.running() {
+                    return Phase::Starting;
+                }
+                if self.paused {
+                    return Phase::Paused(self.progress.elapsed());
+                }
+                return Phase::Live(self.progress.elapsed());
+            }
+            return Phase::Live(start.elapsed().as_millis() as u64);
         }
         if let Some(end) = self.countdown {
             return Phase::Armed(
@@ -170,6 +190,26 @@ impl Recording {
             );
         }
         Phase::Ready
+    }
+    unsafe fn position(&mut self) -> Reply {
+        let (w, h) = self.setup.size(self.phase());
+        let bounds = self.source.controls(
+            self.work,
+            (w as f32 * self.scale).round() as i32,
+            (h as f32 * self.scale).round() as i32,
+        );
+        if !self.exclude && self.source.bottom() > bounds.y && bounds.bottom() > self.source.y {
+            return Err("Leave space above or below the recording for its controls.".into());
+        }
+        self.ui = Ui::default();
+        self.window.show(bounds);
+        Ok(())
+    }
+    fn finish(&mut self) {
+        if let Some(tx) = self.control.take() {
+            let _ = tx.send(Signal::Finish);
+        }
+        update(self.window.0);
     }
 }
 impl Drop for Recording {
@@ -187,11 +227,12 @@ struct Session {
     pickers: Vec<Picker>,
     recorder: Option<Recording>,
     editor: Option<Editor>,
+    movie: Option<video::Clip>,
     monitor: Screen,
     was_visible: bool,
     send_at: Option<Instant>,
     preparing: Option<Instant>,
-    video: bool,
+    setup: Setup,
     lower: bool,
     output: Option<Receiver<Reply<Payload>>>,
     save_frame: bool,
@@ -285,11 +326,12 @@ impl Session {
             pickers: vec![],
             recorder: None,
             editor: None,
+            movie: None,
             monitor: screen,
             was_visible: false,
             send_at: None,
             preparing: None,
-            video: false,
+            setup: Setup::new(Mode::Video),
             lower: false,
             output: None,
             save_frame: false,
@@ -347,6 +389,16 @@ impl Session {
         let Some(pic) = self.thumb.as_mut() else {
             return false;
         };
+        if let Some(clip) = &self.movie {
+            pic.kind = if clip.cached() {
+                link::Kind::CachedMovie
+            } else {
+                link::Kind::Movie
+            };
+            pic.width = clip.fmt.width;
+            pic.height = clip.fmt.height;
+            pic.duration = clip.ms;
+        }
         pic.status = status;
         send_preview(self.main, pic)
     }
@@ -394,7 +446,9 @@ impl Session {
             return false;
         }
         self.end_text(true);
-        if self.editor.as_ref().is_none_or(|e| !e.unsaved()) {
+        // An unsaved MP4 is a replaceable preview. Keep it until a new
+        // capture actually succeeds so cancelling the picker is harmless.
+        if self.movie.is_some() || self.editor.as_ref().is_none_or(|e| !e.unsaved()) {
             return true;
         }
         MessageBoxW(
@@ -427,6 +481,14 @@ impl Session {
         }
     }
     unsafe fn cancel(&mut self) {
+        // Once an MP4 is live, closing the HUD or locking Windows keeps
+        // the part already recorded. Keep the worker alive through Finalize.
+        if let Some(r) = self.recorder.as_mut() {
+            if r.setup.mode == Mode::Video && r.started.is_some() {
+                r.finish();
+                return;
+            }
+        }
         self.preparing = None;
         self.pickers.clear();
         self.recorder = None;
@@ -437,13 +499,13 @@ impl Session {
         }
         self.timer();
     }
-    unsafe fn start(&mut self, video: bool) {
+    unsafe fn start(&mut self, mode: Mode) {
         if let Some(rec) = self.recorder.as_ref() {
             let _ = SetForegroundWindow(rec.window.0);
             return;
         }
         if !self.pickers.is_empty() || self.preparing.is_some() {
-            self.video = video;
+            self.setup = Setup::new(mode);
             for p in &self.pickers {
                 update(p.window.0);
             }
@@ -460,7 +522,7 @@ impl Session {
         if IsWindowVisible(self.main).as_bool() {
             let _ = ShowWindow(self.main, SW_HIDE);
         }
-        self.video = video;
+        self.setup = Setup::new(mode);
         self.lower = false;
         self.preparing = Some(Instant::now() + Duration::from_millis(135));
         self.timer();
@@ -481,7 +543,10 @@ impl Session {
                 w!("Windual Capture · Select an area"),
                 screen.bounds,
             )?;
-            let scale = screen.scale.min(screen.bounds.w as f32 / 492.);
+            let scale = screen
+                .scale
+                .min(screen.bounds.w as f32 / 644.)
+                .min(screen.bounds.h as f32 / 202.);
             self.pickers.push(Picker {
                 window,
                 screen,
@@ -509,51 +574,62 @@ impl Session {
             return Ok(());
         }
         self.monitor = self.pickers[i].screen;
-        if !self.video {
+        if self.setup.mode == Mode::Screenshot {
             let image = self.pickers[i].image.crop(r);
             self.pickers.clear();
             let id = self.next_id();
-            self.finish(Document::still(id, image))?;
+            self.finish(Document::still(id, image), None)?;
         } else {
             self.pickers.clear();
             let s = self.monitor;
             let source = r.move_by(s.bounds.x, s.bounds.y);
-            let scale = s.scale.min(s.work.w as f32 / 454.);
-            let bounds = source.controls(
-                s.work,
-                (448. * scale).round() as i32,
-                (66. * scale).round() as i32,
-            );
-            let window = Popup::new(HUD, w!("Windual Capture · GIF recorder"), bounds)?;
+            let scale = s
+                .scale
+                .min(s.work.w as f32 / 640.)
+                .min(s.work.h as f32 / 186.);
+            let window = Popup::new(
+                HUD,
+                w!("Windual Capture · Recorder"),
+                source.controls(s.work, 400, 66),
+            )?;
             let exclude = SetWindowDisplayAffinity(window.0, WDA_EXCLUDEFROMCAPTURE).is_ok();
-            if !exclude && source.bottom() > bounds.y && bounds.bottom() > source.y {
-                return Err("Leave space above or below the recording for its controls.".into());
-            }
-            window.show(bounds);
-            let _ = SetForegroundWindow(window.0);
-            self.recorder = Some(Recording {
+            let mut recorder = Recording {
                 window,
                 scale,
                 ui: Ui::default(),
                 source,
-                show_cursor: true,
+                setup: self.setup,
+                work: s.work,
+                exclude,
                 countdown: None,
                 started: None,
                 result: None,
                 control: None,
-            });
+                paused: false,
+                progress: Arc::new(video::Progress::default()),
+            };
+            recorder.position()?;
+            let _ = SetForegroundWindow(recorder.window.0);
+            self.recorder = Some(recorder);
+            self.release_display_surface();
             self.timer();
         }
         Ok(())
     }
-    unsafe fn finish(&mut self, doc: Document) -> Reply {
+    unsafe fn finish(&mut self, doc: Document, movie: Option<video::Clip>) -> Reply {
         self.editor = Some(Editor::new(doc)?);
+        self.movie = movie;
         self.recorder = None;
         self.pickers.clear();
         self.preparing = None;
         self.send_at = None;
         self.thumb = None;
         self.release_display_surface();
+        if let Some(warning) = self.movie.as_ref().and_then(|m| m.warning.as_ref()) {
+            message(&format!(
+                "{warning}\nThe recorded portion is in the preview. Choose Save as to keep it."
+            ));
+        }
         if !self.publish(link::READY) {
             self.edit();
         }
@@ -566,15 +642,36 @@ impl Session {
             self.canvas = c;
         }
     }
+    unsafe fn movie_action(&mut self, folder: bool) {
+        if let Some(clip) = &self.movie {
+            if let Err(err) = clip.open(folder) {
+                message(&err);
+            }
+        }
+    }
     unsafe fn begin_output(&mut self, save: bool, single: bool) {
+        use output::FileType;
         if self.output.is_some() {
             return;
         }
         self.end_text(true);
         let Some(e) = &mut self.editor else { return };
         e.play(false);
+        let movie = self
+            .movie
+            .as_ref()
+            .map(|m| (m.path().to_owned(), m.cached()));
         let path = if save {
-            match output::choose(self.main, e.doc.video() && !single) {
+            let kind = if movie.is_some() {
+                FileType::Mp4
+            } else if !single && e.doc.sticker {
+                FileType::Sticker
+            } else if !single && e.doc.video() {
+                FileType::Gif
+            } else {
+                FileType::Png
+            };
+            match output::choose(self.main, kind) {
                 Ok(Some(p)) => Some(p),
                 Ok(None) => return,
                 Err(msg) => {
@@ -594,6 +691,15 @@ impl Session {
         update(self.main);
         self.publish(link::BUSY);
         std::thread::spawn(move || {
+            if let Some((src, cached)) = movie {
+                let result = if let Some(dest) = path {
+                    video::save_as(&src, &dest, cached).map(|_| Payload::MovieSaved(dest))
+                } else {
+                    Ok(Payload::Movie(src))
+                };
+                let _ = tx.send(result);
+                return;
+            }
             let init = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
             let result = output::prepare(&doc, path, frame);
             if init {
@@ -605,7 +711,10 @@ impl Session {
     }
     unsafe fn complete_output(&mut self, result: Reply<Payload>) {
         self.output = None;
-        let save = matches!(&result, Ok(Payload::Saved));
+        if let (Some(clip), Ok(Payload::MovieSaved(path))) = (&mut self.movie, &result) {
+            clip.saved_as(path.clone());
+        }
+        let save = matches!(&result, Ok(Payload::Saved | Payload::MovieSaved(_)));
         let ok = result.and_then(|p| output::deliver(self.main, p));
         let Some(e) = self.editor.as_mut() else {
             return;
@@ -622,6 +731,10 @@ impl Session {
                 "Saved"
             } else if self.save_frame {
                 "Frame copied"
+            } else if self.movie.is_some() {
+                "Video file copied"
+            } else if e.doc.sticker {
+                "WebP sticker copied as a file"
             } else if e.doc.video() {
                 "GIF copied as a file"
             } else {
@@ -645,25 +758,44 @@ impl Session {
                 let (tx, rx) = mpsc::channel();
                 let (done, result) = mpsc::channel();
                 let area = r.source;
-                let cursor = r.show_cursor;
+                let setup = r.setup;
+                let progress = r.progress.clone();
                 r.countdown = None;
                 r.started = Some(now);
                 r.result = Some(result);
                 r.control = Some(tx);
                 std::thread::spawn(move || {
-                    let _ = done.send(document::record(area, cursor, rx));
+                    let result = if setup.mode == Mode::Video {
+                        video::record(area, setup.pointer, setup.video, rx, progress)
+                            .map(|(clip, poster)| Recorded::Movie(clip, poster))
+                    } else {
+                        document::record(area, setup.pointer, setup.gif, rx).map(|frames| {
+                            Recorded::Gif(frames, setup.gif == document::GifPreset::Sticker)
+                        })
+                    };
+                    let _ = done.send(result);
                 });
             }
             update(r.window.0);
             if let Some(rx) = &r.result {
                 match rx.try_recv() {
                     Ok(result) => {
-                        let frames = result?;
+                        self.recorder = None;
                         let id = self.next_id();
-                        self.finish(Document::clip(id, frames)?)?;
+                        match result? {
+                            Recorded::Movie(clip, poster) => {
+                                self.finish(Document::still(id, poster), Some(clip))?
+                            }
+                            Recorded::Gif(frames, sticker) => {
+                                let mut doc = Document::clip(id, frames)?;
+                                doc.sticker = sticker;
+                                self.finish(doc, None)?;
+                            }
+                        }
                     }
                     Err(TryRecvError::Disconnected) => {
-                        return Err("The recorder stopped unexpectedly.".into())
+                        self.recorder = None;
+                        return Err("The recorder stopped unexpectedly.".into());
                     }
                     Err(TryRecvError::Empty) => {}
                 }
@@ -673,7 +805,7 @@ impl Session {
             match rx.try_recv() {
                 Ok(result) => self.complete_output(result),
                 Err(TryRecvError::Disconnected) => {
-                    self.complete_output(Err("Could not prepare the image.".into()))
+                    self.complete_output(Err("Could not prepare the capture.".into()))
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -687,6 +819,13 @@ impl Session {
         Ok(())
     }
     unsafe fn mark_changed(&mut self) {
+        if let Some(e) = self.editor.as_mut() {
+            // Undoing a trim can move a clip outside the sticker limit again.
+            if e.doc.sticker && e.doc.duration() > crate::sticker::LIMIT {
+                e.doc.sticker = false;
+                e.notify("GIF selected. Trim to 10 seconds to export a sticker.");
+            }
+        }
         self.thumb = None;
         self.send_at = Some(Instant::now() + Duration::from_millis(110));
         self.timer();
@@ -729,18 +868,26 @@ impl Session {
         let _ = SetFocus(Some(self.text));
     }
     unsafe fn command(&mut self, cmd: Command, id: u32) {
-        if id == 0 && matches!(cmd, Command::Copy | Command::Save | Command::Dismiss) {
+        if id == 0
+            && matches!(
+                cmd,
+                Command::Copy | Command::Save | Command::Dismiss | Command::Play | Command::Folder
+            )
+        {
             return;
         }
         if id != 0 && !self.editor.as_ref().is_some_and(|e| e.doc.id == id) {
             return;
         }
-        if self.selecting() && !matches!(cmd, Command::Screenshot | Command::Gif) {
+        if self.selecting() && !matches!(cmd, Command::Screenshot | Command::Gif | Command::Video) {
             return;
         }
         match cmd {
-            Command::Screenshot => self.start(false),
-            Command::Gif => self.start(true),
+            Command::Screenshot => self.start(Mode::Screenshot),
+            Command::Gif => self.start(Mode::Gif),
+            Command::Video => self.start(Mode::Video),
+            Command::Play => self.movie_action(false),
+            Command::Folder => self.movie_action(true),
             Command::Edit => self.edit(),
             Command::Copy => self.begin_output(false, false),
             Command::Save => self.begin_output(true, false),
@@ -754,10 +901,25 @@ impl Session {
     }
     unsafe fn act(&mut self, h: HWND, a: Action) -> Reply {
         match a {
-            Action::Mode(v) => {
-                self.video = v;
-                for view in &self.pickers {
-                    update(view.window.0);
+            Action::Mode(..)
+            | Action::GifQuality(..)
+            | Action::Size(..)
+            | Action::Fps(..)
+            | Action::Sound(..)
+            | Action::Pointer => {
+                if let Some(rec) = self.recorder.as_mut() {
+                    if matches!(rec.phase(), Phase::Ready)
+                        && !matches!(a, Action::Mode(Mode::Screenshot))
+                    {
+                        rec.setup.adjust(a);
+                        rec.position()?;
+                    }
+                } else {
+                    self.setup.adjust(a);
+                    for view in &mut self.pickers {
+                        view.ui = Ui::default();
+                        update(view.window.0);
+                    }
                 }
             }
             Action::Full => {
@@ -766,18 +928,29 @@ impl Session {
                 }
             }
             Action::Cancel => self.cancel(),
-            Action::Record | Action::Pointer | Action::Stop => {
+            Action::Record | Action::Stop | Action::Pause => {
                 if let Some(rec) = self.recorder.as_mut() {
                     match a {
                         Action::Record if matches!(rec.phase(), Phase::Ready) => {
-                            rec.countdown = Some(Instant::now() + Duration::from_secs(2))
+                            let (w, h) = rec.setup.dimensions(rec.source);
+                            if rec.setup.mode == Mode::Video && (w < 64 || h < 64) {
+                                return Err("For video, select a larger area at least 64 pixels wide and tall.".into());
+                            }
+                            rec.countdown = Some(Instant::now() + Duration::from_secs(2));
+                            rec.position()?;
                         }
-                        Action::Pointer if matches!(rec.phase(), Phase::Ready) => {
-                            rec.show_cursor = !rec.show_cursor
-                        }
-                        Action::Stop => {
-                            if let Some(tx) = rec.control.take() {
-                                let _ = tx.send(Signal::Finish);
+                        Action::Stop => rec.finish(),
+                        Action::Pause
+                            if rec.setup.mode == Mode::Video
+                                && matches!(rec.phase(), Phase::Live(_) | Phase::Paused(_)) =>
+                        {
+                            if let Some(tx) = &rec.control {
+                                rec.paused = !rec.paused;
+                                let _ = tx.send(if rec.paused {
+                                    Signal::Pause
+                                } else {
+                                    Signal::Resume
+                                });
                             }
                         }
                         _ => {}
@@ -785,7 +958,26 @@ impl Session {
                     update(rec.window.0);
                 }
             }
-            Action::New(gif) => self.start(gif),
+            Action::New(mode) => self.start(mode),
+            Action::Folder => self.movie_action(true),
+            Action::Play if self.movie.is_some() => self.movie_action(false),
+            Action::Sticker => {
+                if let Some(e) = self.editor.as_mut().filter(|e| e.doc.video() && !e.busy) {
+                    if !e.doc.sticker && e.doc.duration() > crate::sticker::LIMIT {
+                        e.notify("Trim to 10 seconds or less for a WhatsApp sticker.");
+                    } else {
+                        e.doc.sticker = !e.doc.sticker;
+                        e.doc.revision = e.doc.revision.wrapping_add(1);
+                        e.notify(if e.doc.sticker {
+                            "Saving as a 512 × 512 WebP sticker"
+                        } else {
+                            "Saving as an animated GIF"
+                        });
+                        self.mark_changed();
+                    }
+                    update(self.main);
+                }
+            }
             Action::Save | Action::Copy | Action::CopyFrame => {
                 self.begin_output(a == Action::Save, a == Action::CopyFrame)
             }
@@ -827,11 +1019,10 @@ impl Session {
                 return Err("Could not display the capture surface.".into());
             }
             pick.ui
-                .selection(p, w, h, self.lower, self.video, pick.selection, scale);
+                .selection(p, w, h, self.lower, self.setup, pick.selection, scale);
         } else if let Some(rec) = self.recorder.as_mut().filter(|r| r.window.0 == h) {
             begin(p, rec.scale)?;
-            rec.ui
-                .recording(p, rec.source.gif_size(), rec.show_cursor, rec.phase());
+            rec.ui.recording(p, rec.source, rec.setup, rec.phase());
         } else if h == self.main {
             let Some(e) = self.editor.as_mut() else {
                 return Ok(());
@@ -843,7 +1034,12 @@ impl Session {
             self.editor_scale = scale;
             e.set_display_scale(scale);
             begin(p, scale)?;
-            let result = e.draw(p, size.w as f32 / scale, size.h as f32 / scale);
+            let (w, h) = (size.w as f32 / scale, size.h as f32 / scale);
+            let result = if let Some(clip) = self.movie.as_ref() {
+                e.draw_movie(p, w, h, clip)
+            } else {
+                e.draw(p, w, h)
+            };
             if let Err(msg) = result {
                 let _ = p.finish();
                 return Err(msg);
@@ -968,11 +1164,12 @@ impl Session {
         if self.recorder.is_some() {
             match key {
                 VK_ESCAPE => self.cancel(),
+                VK_SPACE => self.act(h, Action::Pause)?,
                 VK_RETURN => {
                     if let Some(r) = self.recorder.as_ref() {
                         match r.phase() {
                             Phase::Ready => self.act(h, Action::Record)?,
-                            Phase::Live(_) => self.act(h, Action::Stop)?,
+                            Phase::Live(_) | Phase::Paused(_) => self.act(h, Action::Stop)?,
                             _ => {}
                         }
                     }
@@ -990,12 +1187,13 @@ impl Session {
                         update(p.window.0);
                     }
                 }
-                VK_TAB | VK_S | VK_G => self.act(
+                VK_TAB | VK_S | VK_G | VK_V => self.act(
                     h,
-                    Action::Mode(if key == VK_TAB {
-                        !self.video
-                    } else {
-                        key == VK_G
+                    Action::Mode(match key {
+                        VK_S => Mode::Screenshot,
+                        VK_G => Mode::Gif,
+                        VK_V => Mode::Video,
+                        _ => self.setup.mode.next(),
                     }),
                 )?,
                 VK_RETURN => self.act(h, Action::Full)?,
@@ -1022,7 +1220,8 @@ impl Session {
             }
             VK_S if ctrl => Action::Save,
             VK_C if ctrl => Action::Copy,
-            VK_N if ctrl => Action::New(shift),
+            VK_N if ctrl => Action::New(if shift { Mode::Gif } else { Mode::Screenshot }),
+            VK_V if ctrl && shift => Action::New(Mode::Video),
             VK_Z if ctrl && shift => Action::Redo,
             VK_Y if ctrl => Action::Redo,
             VK_Z if ctrl => Action::Undo,
@@ -1084,6 +1283,9 @@ impl Session {
                 if let Some(p) = self.pickers.iter_mut().find(|p| p.window.0 == h) {
                     p.ui.hot = None;
                 }
+                if let Some(r) = self.recorder.as_mut().filter(|r| r.window.0 == h) {
+                    r.ui.hot = None;
+                }
                 update(h);
             }
             WM_SETCURSOR if lp.0 & 65535 == HTCLIENT as isize => {
@@ -1143,7 +1345,7 @@ impl Session {
         Ok(zero)
     }
     unsafe fn fail(&mut self, msg: String) {
-        if self.selecting() || self.editor.is_none() {
+        if self.selecting() || self.editor.is_none() || !IsWindowVisible(self.main).as_bool() {
             self.cancel();
         } else {
             self.timer();
@@ -1233,9 +1435,10 @@ unsafe fn register() -> Reply {
 unsafe fn run() -> Reply {
     let arg = std::env::args_os().nth(1);
     let action = match arg.as_deref().and_then(|a| a.to_str()) {
+        Some("--capture") => Command::Screenshot,
         Some("--gif") => Command::Gif,
         Some("--edit") => Command::Edit,
-        _ => Command::Screenshot,
+        _ => Command::Video,
     };
     if let Ok(app) = FindWindowW(link::APP, PCWSTR::null()) {
         let mut pid = 0;
@@ -1250,10 +1453,19 @@ unsafe fn run() -> Reply {
     register()?;
     let session = Session::create()?;
     STATE.with(|s| *s.borrow_mut() = Some(session));
-    access(|s| s.start(action == Command::Gif));
+    access(|s| {
+        s.start(match action {
+            Command::Screenshot => Mode::Screenshot,
+            Command::Gif => Mode::Gif,
+            _ => Mode::Video,
+        })
+    });
     let mut msg = MSG::default();
     while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
         if msg.message == WM_KEYDOWN {
+            if msg.wParam.0 == VK_RETURN.0 as usize && msg.lParam.0 & (1 << 30) != 0 {
+                continue;
+            }
             let handled = access(|s| s.key(msg.hwnd, VIRTUAL_KEY(msg.wParam.0 as u16)));
             match handled {
                 Some(Ok(true)) => continue,

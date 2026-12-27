@@ -71,21 +71,32 @@ fn drop_files(path: &Path) -> Vec<u8> {
     }
     out
 }
-fn basename() -> String {
+pub(crate) fn basename() -> String {
     let t = unsafe { GetLocalTime() };
     format!(
         "Windual {:04}-{:02}-{:02} {:02}.{:02}.{:02}.{:03}",
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
     )
 }
-pub fn choose(hwnd: HWND, gif: bool) -> Result<Option<PathBuf>, String> {
-    let mut name = wide(&basename());
+#[derive(Clone, Copy)]
+pub enum FileType {
+    Png,
+    Gif,
+    Sticker,
+    Mp4,
+}
+pub fn choose(hwnd: HWND, kind: FileType) -> Result<Option<PathBuf>, String> {
+    let (title, label, ext) = match kind {
+        FileType::Mp4 => ("Save video as", "MP4 video", "mp4"),
+        FileType::Sticker => ("Save WhatsApp sticker", "WhatsApp sticker", "webp"),
+        FileType::Gif => ("Save animated GIF", "Animated GIF", "gif"),
+        FileType::Png => ("Save screenshot", "PNG image", "png"),
+    };
+    let mut name = wide(&format!("{}.{ext}", basename()));
     name.resize(32768, 0);
-    let types = wide(if gif {
-        "Animated GIF (*.gif)\0*.gif\0"
-    } else {
-        "PNG image (*.png)\0*.png\0"
-    });
+    let types = wide(&format!("{label} (*.{ext})\0*.{ext}\0"));
+    let title = wide(title);
+    let ext = wide(ext);
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: hwnd,
@@ -93,12 +104,8 @@ pub fn choose(hwnd: HWND, gif: bool) -> Result<Option<PathBuf>, String> {
         nFilterIndex: 1,
         lpstrFile: PWSTR(name.as_mut_ptr()),
         nMaxFile: name.len() as u32,
-        lpstrTitle: if gif {
-            w!("Save animated GIF")
-        } else {
-            w!("Save screenshot")
-        },
-        lpstrDefExt: if gif { w!("gif") } else { w!("png") },
+        lpstrTitle: PCWSTR(title.as_ptr()),
+        lpstrDefExt: PCWSTR(ext.as_ptr()),
         Flags: OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER,
         ..Default::default()
     };
@@ -118,10 +125,17 @@ pub fn choose(hwnd: HWND, gif: bool) -> Result<Option<PathBuf>, String> {
 pub enum Payload {
     Saved,
     Picture(Vec<u8>, Vec<u8>),
-    Animation(Vec<u8>, PathBuf),
+    Animation(Vec<u8>, PathBuf, bool),
+    Movie(PathBuf),
+    MovieSaved(PathBuf),
 }
-fn gif_file(bytes: &[u8]) -> Result<PathBuf, String> {
-    let dir = std::env::temp_dir().join("Windual").join("Copied GIFs");
+fn animation_file(bytes: &[u8], sticker: bool) -> Result<PathBuf, String> {
+    let ext = if sticker { ".webp" } else { ".gif" };
+    let dir = std::env::temp_dir().join("Windual").join(if sticker {
+        "Copied Stickers"
+    } else {
+        "Copied GIFs"
+    });
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if let Ok(list) = std::fs::read_dir(&dir) {
         for item in list.flatten() {
@@ -129,7 +143,7 @@ fn gif_file(bytes: &[u8]) -> Result<PathBuf, String> {
             let name = name.to_string_lossy();
             if name
                 .strip_prefix("Windual ")
-                .and_then(|s| s.strip_suffix(".gif"))
+                .and_then(|s| s.strip_suffix(ext))
                 .is_some_and(|s| {
                     s.len() == 23
                         && s.bytes().zip(b"0000-00-00 00.00.00.000").all(|(b, f)| {
@@ -152,7 +166,7 @@ fn gif_file(bytes: &[u8]) -> Result<PathBuf, String> {
             }
         }
     }
-    let path = dir.join(format!("{}.gif", basename()));
+    let path = dir.join(format!("{}{ext}", basename()));
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -168,7 +182,9 @@ pub fn prepare(
     frame: Option<usize>,
 ) -> Result<Payload, String> {
     let gif = doc.video() && frame.is_none();
-    let bytes = if gif {
+    let bytes = if gif && doc.sticker {
+        crate::sticker::encode(doc)?
+    } else if gif {
         doc.encode_gif()?
     } else {
         let pixels = doc.rendered(frame.unwrap_or(doc.first))?;
@@ -182,8 +198,8 @@ pub fn prepare(
         std::fs::write(dest, bytes).map_err(|e| e.to_string())?;
         Ok(Payload::Saved)
     } else {
-        let file = gif_file(&bytes)?;
-        Ok(Payload::Animation(bytes, file))
+        let file = animation_file(&bytes, doc.sticker)?;
+        Ok(Payload::Animation(bytes, file, doc.sticker))
     }
 }
 struct Block(HGLOBAL);
@@ -219,30 +235,42 @@ impl Block {
 }
 pub fn deliver(owner: HWND, data: Payload) -> Result<(), String> {
     let (format, primary, extra, other) = match data {
-        Payload::Saved => return Ok(()),
+        Payload::Saved | Payload::MovieSaved(_) => return Ok(()),
         Payload::Picture(bitmap, png) => (
             CF_DIB.0 as u32,
             bitmap,
             unsafe { RegisterClipboardFormatW(w!("PNG")) },
             png,
         ),
-        Payload::Animation(bytes, path) => (
+        Payload::Movie(path) => {
+            if !path.is_file() {
+                return Err("That recording has moved or was deleted.".into());
+            }
+            (CF_HDROP.0 as u32, drop_files(&path), 0, vec![])
+        }
+        Payload::Animation(bytes, path, sticker) => (
             CF_HDROP.0 as u32,
             drop_files(&path),
-            unsafe { RegisterClipboardFormatW(w!("GIF")) },
+            unsafe { RegisterClipboardFormatW(if sticker { w!("image/webp") } else { w!("GIF") }) },
             bytes,
         ),
     };
     let a = Block::new(&primary)?;
-    let b = Block::new(&other)?;
+    let b = if extra == 0 {
+        None
+    } else {
+        Some(Block::new(&other)?)
+    };
     for attempt in 0..8 {
         unsafe {
             if OpenClipboard(Some(owner)).is_ok() {
                 let result = EmptyClipboard()
                     .map_err(|e| e.to_string())
                     .and_then(|_| a.transfer(format));
-                if extra != 0 && result.is_ok() {
-                    let _ = b.transfer(extra);
+                if result.is_ok() {
+                    if let Some(b) = b {
+                        let _ = b.transfer(extra);
+                    }
                 }
                 let _ = CloseClipboard();
                 return result;

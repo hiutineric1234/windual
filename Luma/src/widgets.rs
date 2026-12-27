@@ -135,7 +135,7 @@ impl Widget {
             Self::TopApps => "Rank CPU, memory and GPU".into(),
             Self::Frequent => "Visits and active time".into(),
             Self::Music => "Control the Hardware Bar player".into(),
-            Self::Capture => "Take a screenshot or record a GIF".into(),
+            Self::Capture => "Screenshot, GIF or MP4 video".into(),
             Self::Notifications => "Choose which apps to show".into(),
         }
     }
@@ -319,6 +319,7 @@ pub enum Part {
     Media(u8),
     Screenshot,
     RecordGif,
+    RecordVideo,
     Photo(crate::capture_link::Command),
     NoticeApps,
     ClearNotices,

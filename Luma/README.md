@@ -54,13 +54,20 @@ The **Now playing** widget uses the Music panel in Hardware Bar. Click the cover
 Open **Widgets** and select **+ Add** next to **Capture** under **Tools**. The panel fits under **Now playing**, beside **Top apps**. You can move it independently.
 
 - **Screenshot** opens a selector on both displays. Drag a region or select **Full screen** on one display.
-- **Record GIF** opens the same selector in GIF mode. Choose a region, click **Record** and then click **Stop**. Press **Esc** to cancel selection.
+- **Record GIF** starts at **High · 1080p**. Choose 720p, 480p or **WhatsApp sticker** on the bar for a smaller file. The sticker option exports WebP.
+- **Record video** opens the MP4 selector at **Original** and **30 fps**. After you select an area, choose **Silent**, **System audio**, **Microphone** or **Both**. Click **Record** for a two-second countdown. You can pause, resume and stop the video.
 
-The result appears in this widget. Choose **Copy**, **Edit**, **Save as** or **Clear**. Click the picture to open [Windual Capture](../Capture/README.md) on the display you selected. Closing the editor returns to the thumbnail. If the widget is unavailable, Capture opens its editor directly.
+For either recording mode, select a region, check its format on the bar and click **Record**. **Stop** sends the preview to this widget. Press **Esc** to cancel during selection or countdown.
 
-The original stays in memory in the Rust Capture app. Restarting Luma can restore the preview while that app is still running. The toolbar's choice of camera app is independent.
+For stills and animations, choose **Copy**, **Edit**, **Save as** or **Clear**. Click the picture to open [Windual Capture](../Capture/README.md) on the display you selected. Closing the editor returns to the thumbnail. If the widget is unavailable, Capture opens its own window. Keep a permanent copy with **Save as**.
 
 ![The desktop capture widget with a sample image](../docs/capture-widget.png)
+
+MP4 previews are temporary until you choose **Save as**. **Play video** uses your default player. **Copy file** lets you paste the video while it is available. After saving, **Folder** shows the file in Explorer. Completing a new capture or pressing **Clear** discards the previous unsaved video without prompting. Cancelling a selection keeps the old preview. Restarting Luma can restore the preview while Capture is still running.
+
+![The desktop widget showing a recorded video](../docs/video-widget.png)
+
+The three widget buttons always open Windual Capture. To open a chooser by keyboard, right-click the Hardware Bar camera, select Windual as the default camera and choose **Capture shortcut → Print Screen**.
 
 ## Organize shortcuts
 

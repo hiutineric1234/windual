@@ -225,8 +225,8 @@ fn each_widget_has_independent_targets_and_respects_lock() {
                     } else if id == Widget::Capture {
                         let y = (h as f32 + crate::widgets::BAR) / 2.;
                         assert_eq!(l.hit(w as f32 * 0.25, y), Part::Screenshot);
-                        assert_eq!(l.hit(w as f32 * 0.75, y), Part::RecordGif);
-                        assert_eq!(l.hit(w as f32 * 0.5, y), Part::Body);
+                        assert_eq!(l.hit(w as f32 * 0.5, y), Part::RecordGif);
+                        assert_eq!(l.hit(w as f32 * 0.8, y), Part::RecordVideo);
                         assert!(!l.boxes.iter().any(|(_, p)| *p == Part::Activity));
                     } else if id == Widget::Music {
                         for cmd in 1..=4 {
@@ -401,6 +401,52 @@ fn example_views_use_only_fixtures() {
             if let Some(path) = folder.as_ref() {
                 c.dump(&path.join(format!("captured-{width}-{height}.bmp")))
                     .unwrap();
+            }
+        }
+        for (name, kind, command) in [
+            (
+                "movie",
+                crate::capture_link::Kind::Movie,
+                crate::capture_link::Command::Folder,
+            ),
+            (
+                "cached",
+                crate::capture_link::Kind::CachedMovie,
+                crate::capture_link::Command::Save,
+            ),
+        ] {
+            if let Some(preview) = s.preview.as_mut() {
+                preview.kind = kind;
+                preview.duration = 64000;
+            }
+            for (width, height) in [(616, 344), (310, 86), (380, 326)] {
+                c.begin(width, height, 96.).unwrap();
+                let t = crate::view::draw_widget(
+                    &c,
+                    &s,
+                    Widget::Capture,
+                    width as f32,
+                    height as f32,
+                    Default::default(),
+                );
+                c.finish().unwrap();
+                use crate::capture_link::Command;
+                for op in [Command::Play, Command::Copy, command, Command::Dismiss] {
+                    assert!(t
+                        .boxes
+                        .iter()
+                        .any(|(r, p)| *p == crate::widgets::Part::Photo(op)
+                            && t.hit(r.cx(), r.cy()) == *p));
+                }
+                assert!(t
+                    .boxes
+                    .iter()
+                    .any(|(r, p)| *p == crate::widgets::Part::RecordVideo
+                        && t.hit(r.cx(), r.cy()) == *p));
+                if let Some(path) = folder.as_ref() {
+                    c.dump(&path.join(format!("{name}-{width}-{height}.bmp")))
+                        .unwrap();
+                }
             }
         }
         s.preview = None;

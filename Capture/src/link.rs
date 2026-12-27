@@ -40,17 +40,33 @@ pub enum Command {
     Save,
     Dismiss,
     Sync,
+    Video,
+    Play,
+    Folder,
 }
 impl Command {
     pub fn from_code(code: usize) -> Option<Self> {
         use Command::*;
-        [Screenshot, Gif, Edit, Copy, Save, Dismiss, Sync]
-            .get(code.checked_sub(1)?)
-            .copied()
+        [
+            Screenshot, Gif, Edit, Copy, Save, Dismiss, Sync, Video, Play, Folder,
+        ]
+        .get(code.checked_sub(1)?)
+        .copied()
     }
+}
+// Legacy picture packets distinguish GIF from PNG via duration.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Kind {
+    #[default]
+    Picture = 1,
+    Movie = 2,
+    Sticker = 3,
+    CachedMovie = 4,
 }
 #[derive(Default, Debug)]
 pub struct Preview {
+    pub kind: Kind,
     pub id: u32,
     pub width: u32,
     pub height: u32,
@@ -64,7 +80,7 @@ impl Preview {
     pub fn packet(&self) -> Vec<u8> {
         let mut data = Vec::with_capacity(HEADER + self.pixels.len());
         for n in [
-            1,
+            self.kind as u32,
             self.id,
             self.width,
             self.height,
@@ -85,7 +101,14 @@ impl Preview {
         let n = |i: usize| u32::from_le_bytes(data[i * 4..i * 4 + 4].try_into().unwrap());
         let (id, width, height, tw, th, duration, status) =
             (n(1), n(2), n(3), n(4), n(5), n(6), n(7));
-        if n(0) != 1 || id == 0 || status > REFRESH {
+        let kind = match n(0) {
+            1 => Kind::Picture,
+            2 => Kind::Movie,
+            3 => Kind::Sticker,
+            4 => Kind::CachedMovie,
+            _ => return None,
+        };
+        if id == 0 || status > REFRESH {
             return None;
         }
         if status == CLEAR && data.len() == HEADER {
@@ -99,12 +122,17 @@ impl Preview {
             || !(1..=MAX_H).contains(&th)
             || !(1..=32768).contains(&width)
             || !(1..=32768).contains(&height)
-            || duration > 60000
+            || match kind {
+                Kind::Picture => duration > 60_000,
+                Kind::Movie | Kind::CachedMovie => !(1..=86_401_000).contains(&duration),
+                Kind::Sticker => width != 512 || height != 512 || duration > 10_000,
+            }
             || data.len() != HEADER + (tw * th * 4) as usize
         {
             return None;
         }
         Some(Self {
+            kind,
             id,
             width,
             height,
@@ -177,6 +205,22 @@ fn validate_desktop_payload() {
         ..Default::default()
     };
     assert_eq!(Preview::parse(&cleared.packet()).unwrap().status, CLEAR);
+    let mut movie = p;
+    movie.kind = Kind::Movie;
+    movie.duration = 3_610_000;
+    assert_eq!(Preview::parse(&movie.packet()).unwrap().kind, Kind::Movie);
+    movie.kind = Kind::CachedMovie;
+    assert_eq!(
+        Preview::parse(&movie.packet()).unwrap().kind,
+        Kind::CachedMovie
+    );
+    movie.kind = Kind::Sticker;
+    assert!(Preview::parse(&movie.packet()).is_none());
+    movie.width = 512;
+    movie.height = 512;
+    movie.duration = 10000;
+    assert_eq!(Preview::parse(&movie.packet()).unwrap().kind, Kind::Sticker);
+    assert_eq!(Command::from_code(8), Some(Command::Video));
     assert_eq!(Command::from_code(4), Some(Command::Copy));
     assert!(Command::from_code(0).is_none() && Command::from_code(999).is_none());
 }

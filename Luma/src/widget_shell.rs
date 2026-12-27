@@ -413,6 +413,7 @@ impl Desktop {
                 | Part::Media(_)
                 | Part::Screenshot
                 | Part::RecordGif
+                | Part::RecordVideo
                 | Part::Photo(_)
                 | Part::NoticeApps
                 | Part::ClearNotices,
@@ -625,13 +626,14 @@ impl Desktop {
                             self.repaint(i, c, s);
                             None
                         }
-                        Part::Screenshot | Part::RecordGif | Part::Photo(_) => {
+                        Part::Screenshot | Part::RecordGif | Part::RecordVideo | Part::Photo(_) => {
                             use crate::capture_link::Command;
                             let (action, key) = match part {
                                 Part::Photo(action) => {
                                     (action, s.preview.as_ref().map_or(0, |p| p.id))
                                 }
                                 Part::RecordGif => (Command::Gif, 0),
+                                Part::RecordVideo => (Command::Video, 0),
                                 _ => (Command::Screenshot, 0),
                             };
                             if let Err(error) = crate::shell::capture(action, key) {

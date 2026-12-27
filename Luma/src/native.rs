@@ -744,6 +744,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         true
                     } else {
                         let note = match pic.status {
+                            link::READY if pic.kind == link::Kind::CachedMovie => {
+                                Some("Video ready. Choose Save as to keep it.")
+                            }
+                            link::READY if pic.kind == link::Kind::Movie => Some("Video saved"),
+                            link::READY if pic.kind == link::Kind::Sticker => {
+                                Some("WhatsApp sticker ready")
+                            }
                             link::READY if pic.duration > 0 => Some("GIF recording ready"),
                             link::READY => Some("Screenshot ready"),
                             link::COPIED => Some("Copied to clipboard"),

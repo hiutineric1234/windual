@@ -32,9 +32,14 @@ namespace HardwareBar
             return root==null?"":Path.Combine(root.FullName,"Capture","WindualCapture.exe");
         }
         internal static bool CaptureOpen {get{return FindWindow("Windual.Capture.Rust.1",null)!=IntPtr.Zero;}}
+        internal static bool CaptureAvailable {get{return File.Exists(CapturePath(Application.StartupPath));}}
+        internal static bool CaptureMode(string mode)
+        {
+            return mode=="--capture" || mode=="--gif" || mode=="--video" || mode=="--edit";
+        }
         internal static bool LaunchCapture(string mode)
         {
-            if(mode!="--capture" && mode!="--gif" && mode!="--edit")return false;
+            if(!CaptureMode(mode))return false;
             return Run(CapturePath(Application.StartupPath),mode);
         }
         internal static bool Available {get{return File.Exists(LumaPath(Application.StartupPath));}}

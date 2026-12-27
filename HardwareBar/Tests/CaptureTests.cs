@@ -64,6 +64,25 @@ internal static class CaptureTests
         var root=Path.GetFullPath(output);
         Check(Windual.CapturePath(Path.Combine(root,"HardwareBar"))==Path.Combine(root,"Capture","WindualCapture.exe") &&
             !Windual.LaunchCapture("--unknown"),"Toolbar resolves the bundled Capture app and limits launch modes");
+        Check(Windual.CaptureMode("--video") && Windual.CaptureMode("--capture") && Windual.CaptureMode("--gif")
+            && !Windual.CaptureMode("--video --record") && !Windual.CaptureMode("--record"),
+            "Toolbar video command opens a selector and disallows automatic recording");
+        var shortcut=new Settings{CaptureKeyMode=1};
+        int print=(int)Keys.PrintScreen<<16;
+        Check(CaptureKey.Matches(1,0x4971,print) && CaptureKey.Matches(2,0x4972,print|2) &&
+            !CaptureKey.Matches(1,0x4971,print|2) && !CaptureKey.Matches(0,0x4970,print) &&
+            !CaptureKey.Matches(1,0x4971,(int)Keys.S<<16) && !CaptureKey.Matches(1,0x4972,print),
+            "Only the active Print Screen combination reaches the chooser");
+        Check(CaptureKey.Conflicts(1,new[]{Keys.PrintScreen}) &&
+            CaptureKey.Conflicts(2,new[]{Keys.LControlKey,Keys.PrintScreen}) &&
+            !CaptureKey.Conflicts(1,new[]{Keys.LShiftKey,Keys.PrintScreen}) &&
+            !CaptureKey.Conflicts(2,new[]{Keys.PrintScreen}) &&
+            !CaptureKey.Conflicts(1,null) && !CaptureKey.Conflicts(0,new[]{Keys.PrintScreen}),
+            "PicPick only borrows a matching Windual shortcut");
+        Check(Settings.ParseLines(shortcut.ToLines()).CaptureKeyMode==1 &&
+            Settings.ParseLines(shortcut.ToLines().Take(35).ToArray()).CaptureKeyMode==0 &&
+            Settings.ParseLines(shortcut.ToLines().Take(35).Concat(new[]{"4"}).ToArray()).CaptureKeyMode==0,
+            "Capture shortcut round trip, older layouts and invalid modes");
         var suffix="_Check_"+Guid.NewGuid().ToString("N");
         using(var listener=new DesktopCapture(suffix))
         using(var launcher=new DesktopCapture(suffix))

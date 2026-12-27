@@ -304,6 +304,120 @@ impl Editor {
             self.dpi_scale = scale;
         }
     }
+    pub fn draw_movie(
+        &mut self,
+        p: &Canvas,
+        w: f32,
+        h: f32,
+        clip: &crate::video::Clip,
+    ) -> Result<(), String> {
+        self.ui.hits.clear();
+        self.view = rect(0., 0., 0., 0.);
+        self.image = self.view;
+        p.gradient(rect(0., 0., w, h), 0., 0xff282541, 0xff181726);
+        p.glow(90., 0., w * 0.7, 280., 0x223b8fff);
+        let cached = clip.cached();
+        p.dot(27., 31., 5., if cached { ACCENT } else { MINT });
+        p.label(
+            rect(44., 12., w - 374., 38.),
+            if self.busy {
+                "Working…"
+            } else if cached {
+                "Video preview"
+            } else {
+                "Video saved"
+            },
+            18.,
+            640,
+            INK,
+            0,
+        );
+        if !cached {
+            self.ui.button(
+                p,
+                rect(w - 320., 12., 136., 38.),
+                Action::Folder,
+                '\u{e8b7}',
+                "Open folder",
+                false,
+            );
+        }
+        self.ui.button(
+            p,
+            rect(w - 176., 12., 158., 38.),
+            Action::New(Mode::Video),
+            '\u{e714}',
+            "Record video",
+            false,
+        );
+        let area = rect(16., 64., w - 32., h - 145.);
+        p.fill(area, 14., 0xff0b0b16);
+        let img = &self.cached.1;
+        let fit = ((area.w - 16.) / img.w as f32).min((area.h - 16.) / img.h as f32);
+        let (iw, ih) = (fit * img.w as f32, fit * img.h as f32);
+        if !p.image(
+            rect(area.cx() - iw / 2., area.cy() - ih / 2., iw, ih),
+            img.w,
+            img.h,
+            &img.pixels,
+        ) {
+            return Err("Could not display the video preview.".into());
+        }
+        let hot = self.ui.hot == Some(Action::Play);
+        p.dot(
+            area.cx(),
+            area.cy(),
+            34.,
+            if hot { ACCENT } else { 0xee1d172e },
+        );
+        p.glyph(
+            rect(area.cx() - 27., area.cy() - 29., 58., 58.),
+            '\u{e768}',
+            25.,
+            if hot { DARK } else { INK },
+        );
+        p.stroke(area.inset(0.5), 14., RIM, 1.);
+        self.ui.hits.push((area, Action::Play));
+        let stamp = crate::video::clock(clip.ms as u64);
+        let label = format!(
+            "MP4  ·  {} × {}  ·  {}  ·  {}",
+            clip.fmt.width,
+            clip.fmt.height,
+            stamp,
+            clip.fmt.sound.label()
+        );
+        p.label(rect(23., h - 73., w - 344., 31.), &label, 14., 600, INK, 0);
+        let sub = if cached {
+            "Temporary video. Save as to keep it.".to_string()
+        } else {
+            clip.path().display().to_string()
+        };
+        p.label(
+            rect(23., h - 43., w - 344., 25.),
+            self.note.as_ref().map_or(sub.as_str(), |n| n.0.as_str()),
+            13.,
+            470,
+            if self.note.is_some() { MINT } else { MUTED },
+            0,
+        );
+        self.ui.button(
+            p,
+            rect(w - 287., h - 61., 135., 41.),
+            Action::Copy,
+            '\u{e8c8}',
+            "Copy file",
+            false,
+        );
+        self.ui.button(
+            p,
+            rect(w - 144., h - 61., 126., 41.),
+            Action::Save,
+            '\u{e74e}',
+            "Save as",
+            true,
+        );
+        Ok(())
+    }
     pub fn draw(&mut self, p: &Canvas, w: f32, h: f32) -> Result<(), String> {
         self.ui.hits.clear();
         self.arrange(w, h);
@@ -314,7 +428,7 @@ impl Editor {
         self.ui.button(
             p,
             rect(16., 10., 110., 37.),
-            Action::New(false),
+            Action::New(Mode::Screenshot),
             '\u{e722}',
             "New shot",
             false,
@@ -322,20 +436,44 @@ impl Editor {
         self.ui.button(
             p,
             rect(132., 10., 74., 37.),
-            Action::New(true),
-            '\u{e714}',
+            Action::New(Mode::Gif),
+            '\u{e8b9}',
             "GIF",
             false,
         );
-        let format = if video { "GIF" } else { "PNG" };
-        p.label(
-            rect(222., 10., w - 576., 37.),
-            &format!("{format}   ·   {} × {}", self.doc.crop.w, self.doc.crop.h),
-            13.5,
-            560,
-            MUTED,
-            0,
+        self.ui.button(
+            p,
+            rect(212., 10., 87., 37.),
+            Action::New(Mode::Video),
+            '\u{e714}',
+            "Video",
+            false,
         );
+        if video {
+            self.ui.button(
+                p,
+                rect(311., 10., 164., 37.),
+                Action::Sticker,
+                '\u{e8b9}',
+                "WhatsApp sticker",
+                self.doc.sticker,
+            );
+        }
+        let left = if video { 488. } else { 315. };
+        let format = if self.doc.sticker {
+            "WebP  ·  512 × 512".into()
+        } else {
+            format!(
+                "{}   ·   {} × {}",
+                if video { "GIF" } else { "PNG" },
+                self.doc.crop.w,
+                self.doc.crop.h
+            )
+        };
+        let free = w - left - if video { 364. } else { 240. };
+        if free > 130. {
+            p.label(rect(left, 10., free, 37.), &format, 13.5, 560, MUTED, 0);
+        }
         if video {
             self.ui.button(
                 p,
@@ -359,7 +497,13 @@ impl Editor {
             rect(w - 126., 10., 110., 37.),
             Action::Copy,
             '\u{e8c8}',
-            if video { "Copy GIF" } else { "Copy" },
+            if self.doc.sticker {
+                "Copy WebP"
+            } else if video {
+                "Copy GIF"
+            } else {
+                "Copy"
+            },
             true,
         );
         let tool_w = ((w - 360.) / 6.).min(93.);

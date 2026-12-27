@@ -199,7 +199,7 @@ namespace HardwareBar
                 string text=pin!=null?pin.Label+(pin.IsTool?"   ·   Right-click to move or remove":"   ·   Right-click to edit"):
                     app.Current.Tip(grip?Item.Grip:hit);
                 if(hit==Item.Screenshot)text=app.Config.WindualCapture?
-                    "Screenshot or GIF   ·   Right-click for options":app.Config.UsePicPick?
+                    (Windual.CaptureAvailable?"Video, screenshot or GIF   ·   Right-click for options":"Screenshot or GIF   ·   Right-click for options"):app.Config.UsePicPick?
                     "PicPick   ·   Right-click for options":"Snipping Tool   ·   Right-click for options";
                 if(pin!=null && pin.Tool==Item.Countdown && app.Features.Timer.Active)
                     text="Timer   ·   "+app.Features.Timer.Status;

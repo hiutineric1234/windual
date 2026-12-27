@@ -168,7 +168,35 @@ impl Image {
         }
     }
     pub fn capture(r: Area, cursor: bool, video: bool) -> Result<Self, String> {
-        let (w, h) = if video { r.gif_size() } else { (r.w, r.h) };
+        let size = if video { r.gif_size() } else { (r.w, r.h) };
+        let mut source = Grabber::new(r, size, cursor)?;
+        source.image()
+    }
+}
+
+/// The recording thread owns one top-down DIB and one compatible DC. In
+/// particular a full-screen MP4 does not allocate a 4K bitmap on every tick.
+pub struct Grabber {
+    area: Area,
+    w: i32,
+    h: i32,
+    cursor: bool,
+    dc: HDC,
+    bitmap: HBITMAP,
+    old: HGDIOBJ,
+    bits: *mut u8,
+}
+impl Drop for Grabber {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.old);
+            let _ = DeleteObject(self.bitmap.into());
+            let _ = DeleteDC(self.dc);
+        }
+    }
+}
+impl Grabber {
+    pub fn new(r: Area, (w, h): (i32, i32), cursor: bool) -> Result<Self, String> {
         if w < 1 || h < 1 || w > 32768 || h > 32768 || i64::from(w) * i64::from(h) > 90_000_000 {
             return Err("Unsupported capture size.".into());
         }
@@ -185,16 +213,43 @@ impl Image {
         };
         unsafe {
             let mut bits = std::ptr::null_mut();
-            let bmp = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)
+            let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)
                 .map_err(|e| e.to_string())?;
+            let dc = CreateCompatibleDC(None);
+            if dc.is_invalid() || bits.is_null() {
+                let _ = DeleteObject(bitmap.into());
+                let _ = DeleteDC(dc);
+                return Err("Windows could not allocate a screen buffer.".into());
+            }
+            let old = SelectObject(dc, bitmap.into());
+            let this = Self {
+                area: r,
+                w,
+                h,
+                cursor,
+                dc,
+                bitmap,
+                old,
+                bits: bits.cast(),
+            };
+            if old.is_invalid() {
+                return Err("Windows could not select the screen buffer.".into());
+            }
+            SetStretchBltMode(dc, HALFTONE);
+            let _ = SetBrushOrgEx(dc, 0, 0, None);
+            Ok(this)
+        }
+    }
+    pub fn grab(&mut self) -> Result<&[u8], String> {
+        let (r, w, h, dc) = (self.area, self.w, self.h, self.dc);
+        unsafe {
             let src = GetDC(None);
-            let dc = CreateCompatibleDC(Some(src));
-            let old = SelectObject(dc, bmp.into());
+            if src.is_invalid() {
+                return Err("The display is not available.".into());
+            }
             let ok = if (w, h) == (r.w, r.h) {
                 BitBlt(dc, 0, 0, w, h, Some(src), r.x, r.y, SRCCOPY | CAPTUREBLT).is_ok()
             } else {
-                SetStretchBltMode(dc, HALFTONE);
-                let _ = SetBrushOrgEx(dc, 0, 0, None);
                 StretchBlt(
                     dc,
                     0,
@@ -210,31 +265,30 @@ impl Image {
                 )
                 .as_bool()
             };
-            if ok && cursor {
+            ReleaseDC(None, src);
+            if !ok {
+                return Err("Windows could not read this area.".into());
+            }
+            if self.cursor {
                 pointer(dc, r, w, h);
             }
             let _ = GdiFlush();
-            let mut pixels = if ok && !bits.is_null() {
-                std::slice::from_raw_parts(bits.cast::<u8>(), w as usize * h as usize * 4).to_vec()
-            } else {
-                vec![]
-            };
-            SelectObject(dc, old);
-            let _ = DeleteDC(dc);
-            let _ = DeleteObject(bmp.into());
-            ReleaseDC(None, src);
-            if pixels.is_empty() {
-                return Err("Windows could not read this area.".into());
-            }
-            for a in pixels.iter_mut().skip(3).step_by(4) {
-                *a = 255;
-            }
-            Ok(Self {
-                w: w as u32,
-                h: h as u32,
-                pixels,
-            })
+            Ok(std::slice::from_raw_parts(
+                self.bits,
+                self.w as usize * self.h as usize * 4,
+            ))
         }
+    }
+    pub fn image(&mut self) -> Result<Image, String> {
+        let mut pixels = self.grab()?.to_vec();
+        for a in pixels.iter_mut().skip(3).step_by(4) {
+            *a = 255;
+        }
+        Ok(Image {
+            w: self.w as u32,
+            h: self.h as u32,
+            pixels,
+        })
     }
 }
 unsafe fn pointer(dc: HDC, r: Area, w: i32, h: i32) {

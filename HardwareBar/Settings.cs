@@ -18,7 +18,7 @@ namespace HardwareBar
         public bool UsePicPick=PicPick.Installed,WindualCapture=true;
         public BarEdge Edge=BarEdge.Top;
         public BarAlignment Alignment=BarAlignment.Split;
-        public int Zoom=100, Seconds=2;
+        public int Zoom=100, Seconds=2, CaptureKeyMode;
         public int Background, Accent, Opacity=100, IconSize=100, Alert=2;
         public int TimerTone, TimerLevel=80, TimerPlays=1;
         public int Motion=2, InterfaceLevel=30, AppRows=1;
@@ -96,6 +96,7 @@ namespace HardwareBar
                 if(a.Length>32 && bool.TryParse(a[32],out flag))o.Glass=flag;
                 if(a.Length>33 && bool.TryParse(a[33],out flag))o.WindualCapture=flag;
                 o.AppRows=Option(a,34,0,2,1);
+                o.CaptureKeyMode=Option(a,35,0,2,0);
                 return o;
             } catch {return new Settings();}
         }
@@ -112,7 +113,7 @@ namespace HardwareBar
                 FullWidth.ToString(),ShowSeconds.ToString(),Edge.ToString(),Alignment.ToString(),UsePicPick.ToString(),
                 Background.ToString(),Accent.ToString(),Opacity.ToString(),IconSize.ToString(),
                 Rounded.ToString(),Alert.ToString(),RememberClips.ToString(),"GroupedControls",
-                TimerTone.ToString(),TimerLevel.ToString(),TimerPlays.ToString(),Motion.ToString(),InterfaceLevel.ToString(),OutputA,OutputB,ConvertFrom,ConvertTo,((int)Gaming).ToString(),Glass.ToString(),WindualCapture.ToString(),AppRows.ToString()};
+                TimerTone.ToString(),TimerLevel.ToString(),TimerPlays.ToString(),Motion.ToString(),InterfaceLevel.ToString(),OutputA,OutputB,ConvertFrom,ConvertTo,((int)Gaming).ToString(),Glass.ToString(),WindualCapture.ToString(),AppRows.ToString(),CaptureKeyMode.ToString()};
         }
         public void Save()
         {

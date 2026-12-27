@@ -19,6 +19,12 @@ namespace HardwareBar
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if(args.Contains("--enable-startup")) { Startup.Set(true);return; }
+            if(args.Contains("--video"))
+            {
+                if(!Windual.LaunchCapture("--video"))
+                    MessageBox.Show("Video needs Windual Capture in the Capture folder.","Windual");
+                return;
+            }
             bool pair=args.Contains("--windual");
             if(pair && !Windual.Launch(false))
                 MessageBox.Show("Luma could not start. Hardware Bar is still available.","Windual");
@@ -37,6 +43,7 @@ namespace HardwareBar
                 }
                 using(var c=new Controller(activation,true,settings,music))
                 {
+                    c.EnableCaptureKey();
                     capture.Listen(c.CaptureFromDesktop);
                     Application.Run(c);
                 }
@@ -296,7 +303,10 @@ namespace HardwareBar
         }
         void Change(Action change, bool screens=false)
         {
+            int oldKey=Config.CaptureKeyMode;
+            bool oldCamera=Config.WindualCapture;
             change();Config.Save();hidden=false;
+            if(oldKey!=Config.CaptureKeyMode || oldCamera!=Config.WindualCapture)ApplyCaptureKey();
             dispatcher.BeginInvoke((Action)delegate {
                 if(screens) Rebuild();
                 else {refresh=Config.Seconds;foreach(var bar in bars)bar.Attach(true);}
@@ -342,6 +352,7 @@ namespace HardwareBar
             var launch=Add(root,"Shortcuts").DropDownItems;
             LaunchMenu(launch,p);
             CameraProviders(Add(launch,"Screenshot tool").DropDownItems);
+            CaptureKeyMenu(launch);
             var controls=Add(root,"Controls").DropDownItems;
             ButtonMenu(controls,ToolbarGroups.Controls);
             controls.Add(new ToolStripSeparator());
@@ -404,6 +415,7 @@ namespace HardwareBar
                 SystemEvents.SessionSwitch-=SessionChanged;
                 foreach(var panel in panels.ToArray())panel.Dispose();
                 if(desktopPlayer!=null)desktopPlayer.Dispose();
+                if(hotkey!=null)hotkey.Dispose();
                 Studio.Dispose();DisposeAlerts();feedback.Dispose();
                 Features.Dispose();
                 if(menu!=null)menu.Dispose();

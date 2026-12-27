@@ -136,16 +136,118 @@ fn editor_and_capture_strip_use_only_fixtures() {
         let mut ui = Ui::default();
         c.begin(924, 470, 96.).unwrap();
         c.image(rect(0., 0., 924., 470.), img.w, img.h, &img.pixels);
-        ui.selection(&c, 924., 470., false, false, None, 1.);
+        let mut setup = Setup::new(Mode::Video);
+        ui.selection(&c, 924., 470., false, setup, None, 1.);
         c.finish().unwrap();
         save(&c, "selector");
-        assert_eq!(ui.hit(288., 50.), Some(Action::Mode(false)));
-        assert_eq!(ui.hit(416., 54.), Some(Action::Mode(true)));
-        c.begin(448, 66, 96.).unwrap();
-        ui.recording(&c, (738, 270), true, Phase::Ready);
-        c.finish().unwrap();
-        save(&c, "record");
-        assert_eq!(ui.hit(335., 27.), Some(Action::Record));
+        assert_eq!(ui.hit(240., 50.), Some(Action::Mode(Mode::Video)));
+        assert_eq!(ui.hit(360., 50.), Some(Action::Mode(Mode::Screenshot)));
+        assert_eq!(ui.hit(500., 54.), Some(Action::Mode(Mode::Gif)));
+        assert_eq!(ui.hit(634., 54.), Some(Action::Full));
+        assert_eq!(
+            ui.hit(273., 90.),
+            Some(Action::Size(crate::video::Quality::Original))
+        );
+        for mode in [Mode::Video, Mode::Gif, Mode::Screenshot] {
+            setup.adjust(Action::Mode(mode));
+            if mode == Mode::Gif {
+                setup.adjust(Action::GifQuality(GifPreset::Sticker));
+            }
+            c.begin(924, 470, 96.).unwrap();
+            c.image(rect(0., 0., 924., 470.), img.w, img.h, &img.pixels);
+            ui.selection(&c, 924., 470., false, setup, None, 1.);
+            c.finish().unwrap();
+            if mode == Mode::Gif {
+                save(&c, "sticker-selector");
+                assert_eq!(
+                    ui.hit(666., 98.),
+                    Some(Action::GifQuality(GifPreset::Sticker))
+                );
+            }
+            for (rect, a) in &ui.hits {
+                assert_eq!(ui.hit(rect.cx(), rect.cy()), Some(*a));
+            }
+            if mode == Mode::Screenshot {
+                continue;
+            }
+            for phase in [
+                Phase::Ready,
+                Phase::Armed(1),
+                Phase::Live(3750),
+                Phase::Finishing,
+            ] {
+                let (w, h) = setup.size(phase);
+                c.begin(w, h, 96.).unwrap();
+                ui.recording(
+                    &c,
+                    crate::screen::Area::new(-400, -300, 1920, 1080),
+                    setup,
+                    phase,
+                );
+                c.finish().unwrap();
+                for (rect, a) in &ui.hits {
+                    assert!(rect.r() <= w as f32 && rect.b() <= h as f32);
+                    assert_eq!(ui.hit(rect.cx(), rect.cy()), Some(*a));
+                }
+                match phase {
+                    Phase::Ready => {
+                        save(
+                            &c,
+                            if mode == Mode::Video {
+                                "mp4-ready"
+                            } else {
+                                "sticker-ready"
+                            },
+                        );
+                        assert_eq!(ui.hit(505., 30.), Some(Action::Record));
+                        if mode == Mode::Video {
+                            for (x, sound) in [
+                                (100., crate::video::Sound::Silent),
+                                (208., crate::video::Sound::System),
+                                (366., crate::video::Sound::Mic),
+                                (531., crate::video::Sound::Both),
+                            ] {
+                                assert_eq!(ui.hit(x, 133.), Some(Action::Sound(sound)));
+                            }
+                        }
+                    }
+                    Phase::Live(_) => {
+                        save(
+                            &c,
+                            if mode == Mode::Video {
+                                "mp4-live"
+                            } else {
+                                "record"
+                            },
+                        );
+                        assert_eq!(ui.hit(363., 27.), Some(Action::Stop));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut video = crate::video::Clip::fixture(
+            crate::video::Options::default().format(crate::screen::Area::new(0, 0, 1920, 1080)),
+        );
+        let temp = video.path().to_owned();
+        for saved in [false, true] {
+            if saved {
+                video.saved_as(std::path::PathBuf::from("Windual sample.mp4"));
+                assert!(!temp.exists());
+            }
+            c.begin(940, 604, 96.).unwrap();
+            editor.draw_movie(&c, 940., 604., &video).unwrap();
+            c.finish().unwrap();
+            save(&c, if saved { "mp4-saved" } else { "mp4-preview" });
+            assert_eq!(editor.ui.hit(380., 289.), Some(Action::Play));
+            assert_eq!(editor.ui.hit(820., 560.), Some(Action::Save));
+            assert_eq!(editor.ui.hit(680., 560.), Some(Action::Copy));
+            assert_eq!(
+                editor.ui.hits.iter().any(|(_, a)| *a == Action::Folder),
+                saved
+            );
+        }
+        let _ = std::fs::remove_dir(temp.parent().unwrap());
         let mut clip = Editor::new(
             Document::clip(
                 27,
