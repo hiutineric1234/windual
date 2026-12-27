@@ -4,6 +4,8 @@
 
 Open **Windual.exe** to manage everything. The [C# host](HardwareBar/README.md) runs the toolbar and the [Rust desktop component](Luma/README.md) draws the widgets. [Windual Capture](Capture/README.md) opens on demand. The components share one sign-in switch, glass style and Top apps list size.
 
+If you hide the toolbar, open **Windual** again from Start or click its tray icon to bring it back. You can also run `Windual.exe --show` to restore just the bar. Pinned panels return with it. **Hide over full-screen apps** still applies on each display.
+
 | Desktop widgets | Toolbar and capture |
 | --- | --- |
 | Group apps, websites, files, folders and scripts | Dock the bar at the top, left or right of a display |

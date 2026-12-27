@@ -65,6 +65,13 @@ internal static class SuiteTests
     internal static void Run()
     {
         TestAppPacket();
+        Expect(Windual.RequestsToolbar(new string[0]) && Windual.RequestsToolbar(new[]{"--home"}) &&
+            Windual.RequestsToolbar(new[]{"--show"}),"Reopening Windual from Start or a launcher restores a hidden toolbar");
+        var otherModes=new[]{"--startup","--desktop","--windual","--host-only","--widgets","--frequent",
+            "--settings","--music","--clipboard","--colors","--capture","--gif","--video","--unknown"};
+        Expect(Array.TrueForAll(otherModes,mode=>!Windual.RequestsToolbar(new[]{mode}) &&
+            !Windual.RequestsToolbar(new[]{mode,"--home"})),
+            "Background launches, panels and Capture do not send a second toolbar activation");
         var config=new Settings();
         int combinations=0;
         for(int command=0;command<=0x800;command++)

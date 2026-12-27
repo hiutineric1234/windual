@@ -53,6 +53,12 @@ namespace HardwareBar
             return Run(DesktopFile,frequent?"--frequent":edit?"--widgets":"--desktop");
         }
         internal static bool OpenHome(){return Run(DesktopFile,"--home");}
+        // Start, pinned launchers and the explicit Show action can recover a
+        // hidden bar. Background requests must leave a deliberate hide alone.
+        internal static bool RequestsToolbar(string[] args)
+        {
+            return args.Length==0 || (args.Length==1 && (args[0]=="--home" || args[0]=="--show"));
+        }
         internal static bool OpenSection(string mode)
         {
             if(mode!="--home" && mode!="--widgets" && mode!="--frequent" && mode!="--desktop")return false;
@@ -64,7 +70,7 @@ namespace HardwareBar
             // Old pinned shortcuts keep working after upgrading. Never pass
             // arbitrary paths from the command line to the new host.
             string[] known={"--startup","--desktop","--windual","--home","--widgets","--frequent","--host-only",
-                "--settings","--clipboard","--music","--video","--capture","--gif"};
+                "--show","--settings","--colors","--clipboard","--music","--video","--capture","--gif"};
             string mode=args.FirstOrDefault(a=>known.Contains(a))??"--home";
             return Run(HostFile,mode);
         }
@@ -99,6 +105,7 @@ namespace HardwareBar
         readonly EventWaitHandle settingsRequest;
         void OpenSettingsFromLuma()
         {
+            ShowToolbar();
             if(disposed||bars.Count==0)return;
             var bar=bars.FirstOrDefault(b=>b.Target.DeviceName==Config.Preferred().DeviceName)??bars.First();
             var rect=bar.Bounds;

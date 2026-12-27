@@ -49,7 +49,7 @@ namespace HardwareBar
             using(var settings=new EventWaitHandle(false,EventResetMode.AutoReset,Windual.SettingsEvent))
             using(var activation=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HardwareBar_Show_97a51",out first))
             {
-                bool selecting=capture.Request(args);
+                capture.Request(args);
                 if(pair)
                 {
                     string mode=quiet?"--desktop":args.Contains("--widgets")?"--widgets":args.Contains("--frequent")?"--frequent":"--home";
@@ -61,7 +61,7 @@ namespace HardwareBar
                 if(args.Contains("--music"))music.Set();
                 if(args.Contains("--clipboard"))clips.Set();
                 if(!first){
-                    if(!selecting && !args.Contains("--colors") && !args.Contains("--settings") && !args.Contains("--music") && !args.Contains("--clipboard") && !args.Contains("--host-only") && !pair)activation.Set();
+                    if(Windual.RequestsToolbar(args))activation.Set();
                     return;
                 }
                 using(var c=new Controller(activation,true,settings,music,clips,colors))
@@ -130,7 +130,10 @@ namespace HardwareBar
             Theme.Current=Config;
             tray.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             tray.Text="Windual";
-            tray.MouseClick+=(o,e)=>{if(e.Button==MouseButtons.Right) ShowMenu(Cursor.Position); else if(e.Button==MouseButtons.Left && !Windual.OpenHome())Toggle();};
+            tray.MouseClick+=(o,e)=>{
+                if(e.Button==MouseButtons.Right)ShowMenu(Cursor.Position);
+                else if(e.Button==MouseButtons.Left)OpenFromTray();
+            };
             tray.Visible=true;
             SystemEvents.DisplaySettingsChanged+=DisplayChanged;
             SystemEvents.UserPreferenceChanged+=PreferenceChanged;
@@ -211,7 +214,7 @@ namespace HardwareBar
                 clipPaused=Features.Clips.Paused;
                 foreach(var bar in bars)bar.Invalidate();
             }
-            if(activation.WaitOne(0)){hidden=false;Rebuild();}
+            if(activation.WaitOne(0))ShowToolbar();
             if(colorRequest!=null && colorRequest.WaitOne(0))OpenSharedPanel(Item.Appearance);
             if(musicRequest!=null && musicRequest.WaitOne(0))OpenMusicFromDesktop();
             if(clipRequest!=null && clipRequest.WaitOne(0))OpenSharedPanel(Item.Clips);
@@ -264,6 +267,24 @@ namespace HardwareBar
                 else if(show && timer.State==Countdown.Stage.Running)bar.RedrawTimer();
             }
             lastTime=time;
+        }
+        // Reuse the existing bars and their pinned panels. A fullscreen app
+        // still controls visibility on its own display through UpdateDesktop.
+        void ShowToolbar()
+        {
+            if(disposed)return;
+            if(bars.Count==0 || bars.Any(b=>b.IsDisposed))
+            {
+                hidden=false;
+                Rebuild();
+            }
+            else if(hidden)Toggle();
+        }
+        void OpenFromTray()
+        {
+            if(!Windual.Available){Toggle();return;}
+            ShowToolbar();
+            Windual.OpenHome();
         }
         void Toggle()
         {
@@ -408,7 +429,7 @@ namespace HardwareBar
                 BarMenuRenderer.ShowHere(menu,p);
                 return;
             }
-            if(Windual.Available)Add(root,"Open Windual…",()=>Windual.OpenHome());
+            if(Windual.Available)Add(root,"Open Windual…",OpenFromTray);
             else Add(root,"Hardware Bar").Enabled=false;
             DesktopChoices(root,item);
             var data=Add(root,"Hardware").DropDownItems;

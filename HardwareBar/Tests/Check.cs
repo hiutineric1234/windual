@@ -463,6 +463,14 @@ internal static class Check
                 calc.TestCurrencyMath();
                 Assert(true,"Currency keys and operators stay inside the open panel");
                 calc.ClickPin();
+                app.ToggleForTest();
+                Assert(!bar1.Visible && !bar1.Reserved && !calc.Visible,"Manual hide releases space and keeps the pinned panel");
+                ev.Set();Pump(850);
+                Assert(app.TestBar==bar1 && bar1.Visible && bar1.Reserved && calc.Visible && calc.Pinned,
+                    "Start reattaches the same toolbar with its pinned calculator");
+                ev.Set();Pump(650);
+                Assert(app.TestBar==bar1 && bar1.Visible && calc.Visible && !calc.IsDisposed,
+                    "Reopening an already visible toolbar keeps its windows");
                 var coverage=new DesktopState{League=42,Video=new VideoWindow{Pid=19,Handle=new IntPtr(333),Original=target.Bounds}};
                 coverage.Covered.Add(target.Bounds);
                 var priorMode=app.Config.Gaming;bool priorHide=app.Config.HideFullscreen;
@@ -586,6 +594,7 @@ namespace HardwareBar
     internal sealed partial class Controller
     {
         internal Toolbar TestBar { get {return bars.FirstOrDefault();} }
+        internal void ToggleForTest(){Toggle();}
     }
 
     internal sealed partial class Flyout
