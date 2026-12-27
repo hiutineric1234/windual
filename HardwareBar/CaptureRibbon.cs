@@ -107,6 +107,7 @@ namespace HardwareBar
             CaptureChrome.Label(g,doc.Animated?"GIF":"PNG",origin,13,accent,true);
             string dimensions=doc.Crop.Width+" × "+doc.Crop.Height;
             if(doc.Animated)dimensions+="   ·   "+(doc.Duration/1000.0).ToString("0.0")+" s";
+            dimensions+="   ·   "+(Zoom*100).ToString("0")+"%";
             CaptureChrome.Label(g,dimensions,new Rectangle(77,9,W-543,40),15,ink,true,true);
             Chip(g,New,"\uE710","New");
             if(doc.Animated)Chip(g,Still,"","Copy frame");
@@ -141,8 +142,8 @@ namespace HardwareBar
             CaptureChrome.Label(g,message,new Rectangle(15,H-44,W-273,40),13,
                 exporting || status!=""?accent:CaptureChrome.Muted,false,true);
             Chip(g,Smaller,"\uE738","");Chip(g,Larger,"\uE710","");
-            Chip(g,Fit,"",zoom==0?"Fit   "+(Zoom*100).ToString("0")+"%":"Fit",zoom==0);
-            Chip(g,Actual,"",zoom==0?"100%":(Zoom*100).ToString("0")+"%",zoom==1);
+            Chip(g,Fit,"","Fit",zoom==0);
+            Chip(g,Actual,"","100%",zoom==1);
         }
         void PaintTime(Graphics g)
         {

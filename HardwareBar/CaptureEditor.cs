@@ -15,6 +15,7 @@ namespace HardwareBar
         readonly CaptureDocument doc;
         readonly Timer timer=new Timer{Interval=35};
         readonly ToolTip hint=new ToolTip{InitialDelay=450,ReshowDelay=100,ShowAlways=true};
+        Font typingFont;
         readonly TextBox input=new TextBox{Visible=false,BorderStyle=BorderStyle.FixedSingle,MaxLength=220};
         readonly Color[] colors={Color.FromArgb(255,83,112),Color.FromArgb(255,204,65),
             Color.FromArgb(71,222,200),Color.FromArgb(102,169,255),Color.White,Color.Black};
@@ -136,6 +137,7 @@ namespace HardwareBar
             if(disposing)
             {
                 timer.Dispose();hint.Dispose();
+                if(typingFont!=null){input.Font=null;typingFont.Dispose();typingFont=null;}
                 if(cached!=null && doc.Animated)cached.Dispose();
                 cached=null;
                 if(!exporting)doc.Dispose();
@@ -235,7 +237,10 @@ namespace HardwareBar
         {
             writing=ImagePoint(cursor);
             input.Text="";
-            input.Font=new Font("Segoe UI Semibold",Math.Max(14,Math.Min(32*scale,Stroke*6*Zoom)),GraphicsUnit.Pixel);
+            var oldFont=typingFont;
+            typingFont=new Font("Segoe UI Semibold",Math.Max(14,Math.Min(32*scale,Stroke*6*Zoom)),GraphicsUnit.Pixel);
+            input.Font=typingFont;
+            if(oldFont!=null)oldFont.Dispose();
             int w=Math.Min(ClientSize.Width-16,(int)(330*scale));
             input.Width=w;
             input.Location=new Point(Math.Max(8,Math.Min(ClientSize.Width-8-w,cursor.X)),

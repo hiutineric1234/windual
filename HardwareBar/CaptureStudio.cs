@@ -152,7 +152,7 @@ namespace HardwareBar
             list.Add(new ToolStripSeparator());
             if(PicPick.Installed)Add(list,"Capture with PicPick",PicPick.Capture);
             CameraProviders(Add(list,"Default camera action").DropDownItems);
-            menu.Show(point);
+            BarMenuRenderer.ShowHere(menu,point);
         }
     }
 }

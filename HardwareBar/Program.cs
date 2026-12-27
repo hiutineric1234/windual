@@ -324,7 +324,7 @@ namespace HardwareBar
             {
                 Add(root,SafeTitle(pin)).Enabled=false;
                 PinCommands(root,pin,p);
-                menu.Show(p);
+                BarMenuRenderer.ShowHere(menu,p);
                 return;
             }
             Add(root,"Hardware Bar").Enabled=false;
@@ -384,7 +384,7 @@ namespace HardwareBar
             root.Add(new ToolStripSeparator());
             Add(root,hidden?"Show toolbar":"Hide toolbar",Toggle);
             Add(root,"Exit Hardware Bar",()=>dispatcher.BeginInvoke((Action)ExitThread));
-            menu.Show(p);
+            BarMenuRenderer.ShowHere(menu,p);
         }
         protected override void Dispose(bool disposing)
         {

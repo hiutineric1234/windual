@@ -96,6 +96,57 @@ namespace HardwareBar
     // Match the Windows menu to the bar without changing its keyboard handling.
     internal sealed class BarMenuRenderer : ToolStripProfessionalRenderer
     {
+        // ToolStrip normally chooses a display from the proposed menu
+        // rectangle. Near the bottom of a stacked monitor that can select the
+        // screen underneath the button. Use the anchor's screen throughout.
+        internal static Point MenuPosition(Point anchor,Size size,Rectangle work)
+        {
+            var inner=Rectangle.Inflate(work,-5,-5);
+            int x=anchor.X,y=anchor.Y;
+            if(x+size.Width>inner.Right)x-=size.Width;
+            if(y+size.Height>inner.Bottom)y-=size.Height;
+            return new Point(Math.Max(inner.Left,Math.Min(x,inner.Right-size.Width)),
+                Math.Max(inner.Top,Math.Min(y,inner.Bottom-size.Height)));
+        }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int w,int h,uint flags);
+        static void Locate(ToolStripDropDown menu,Point point)
+        {
+            // DropDown.Location is recalculated from the owner item on this
+            // WinForms runtime. Move only our own menu without activating it.
+            if(menu.IsHandleCreated && menu.Visible)
+                SetWindowPos(menu.Handle,IntPtr.Zero,point.X,point.Y,0,0,0x15);
+        }
+        static void FitSubmenus(ToolStripItemCollection items,Rectangle work)
+        {
+            foreach(ToolStripItem item in items)
+            {
+                var parent=item as ToolStripMenuItem;
+                if(parent==null || !parent.HasDropDownItems)continue;
+                var child=parent.DropDown;
+                child.Opened+=delegate{
+                    if(work.Contains(child.Bounds))return;
+                    var area=parent.Owner.Bounds;
+                    var point=parent.Owner.PointToScreen(parent.Bounds.Location);
+                    point.X=area.Right+child.Width<=work.Right?area.Right:area.Left-child.Width;
+                    // Keep the parent row aligned with the submenu so a
+                    // horizontal pointer movement can enter it directly.
+                    point.Y=Math.Max(work.Top+5,Math.Min(point.Y,work.Bottom-child.Height-5));
+                    Locate(child,MenuPosition(point,child.Size,work));
+                };
+                FitSubmenus(child.Items,work);
+            }
+        }
+        internal static void ShowHere(ContextMenuStrip menu,Point anchor)
+        {
+            var work=Screen.FromPoint(anchor).WorkingArea;
+            var estimate=menu.GetPreferredSize(Size.Empty);
+            FitSubmenus(menu.Items,work);
+            menu.Opened+=delegate{
+                if(!work.Contains(menu.Bounds))Locate(menu,MenuPosition(anchor,menu.Size,work));
+            };
+            menu.Show(MenuPosition(anchor,estimate,work));
+        }
         internal static ContextMenuStrip CreateMenu()
         {
             return new ContextMenuStrip{Renderer=new BarMenuRenderer(),ShowImageMargin=true,

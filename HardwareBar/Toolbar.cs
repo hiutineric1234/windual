@@ -256,7 +256,7 @@ namespace HardwareBar
             {
                 app.SwitchOutput(this);return;
             }
-            if(e.Button==MouseButtons.Right) {app.ShowMenu(Cursor.Position,pin);return;}
+            if(e.Button==MouseButtons.Right) {app.ShowMenu(PointToScreen(e.Location),pin);return;}
             if(e.Button==MouseButtons.Middle && item==Item.Sound)
             {
                 if(Volume.ToggleMute()) RefreshSound();
@@ -264,7 +264,7 @@ namespace HardwareBar
             }
             if(e.Button!=MouseButtons.Left)return;
             if(started!=item)return;
-            if(item==Item.Quick){app.ShowMenu(Cursor.Position);return;}
+            if(item==Item.Quick){app.ShowMenu(PointToScreen(e.Location));return;}
             if((item>Item.Grip && item<Item.None && item!=Item.Divider) || item==Item.AddShortcut || (pin!=null && pin.IsTool))
             {
                 app.OpenPanel(this,pin==null?item:pin.Tool,AnchorFor(item));

@@ -18,6 +18,13 @@ internal static class ActivityTests
     }
     internal static void Run(string output)
     {
+        var work=new Rectangle(-780,-1440,2478,1440);
+        foreach(var point in new[]{new Point(1690,-42),new Point(1737,-71),new Point(-760,-1422),new Point(-760,-5)})
+        {
+            var size=new Size(225,474);
+            Check(work.Contains(new Rectangle(BarMenuRenderer.MenuPosition(point,size,work),size)),
+                "Settings and camera menus stay on the originating stacked monitor");
+        }
         var groups=new Dictionary<string,AppLoad>(StringComparer.OrdinalIgnoreCase);
         AppSampler.Merge(groups,AppSampler.Group("chrome:125",125),5,2048);
         var chrome=AppSampler.Merge(groups,AppSampler.Group("Chrome#1",124),6,1024);

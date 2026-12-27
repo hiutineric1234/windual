@@ -180,7 +180,7 @@ namespace HardwareBar
             }
             menu.Items.Add(new ToolStripSeparator());
             Add(menu.Items,"Manage shortcuts…",()=>OpenAt(anchor,Item.AddShortcut));
-            menu.Show(anchor);
+            BarMenuRenderer.ShowHere(menu,anchor);
         }
     }
 }

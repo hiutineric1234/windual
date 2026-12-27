@@ -15,5 +15,6 @@
 /HardwareBar/shortcuts.txt
 /HardwareBar/rates.csv
 /Luma/library.json*
+/Luma/library.activity.json*
 /Luma/test-library.json
 /Luma/*.log
