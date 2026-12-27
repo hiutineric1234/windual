@@ -20,11 +20,42 @@ namespace HardwareBar
         [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageTimeoutW",ExactSpelling=true)]
         static extern IntPtr SendCommand(IntPtr target,int msg,IntPtr sender,IntPtr code,uint flags,uint timeout,out IntPtr result);
         internal static IntPtr DesktopWindow {get{return FindWindow("Luma.Desktop.Launcher.1",null);}}
-        internal static int Encode(Settings cfg){return (cfg.Glass?1:0)+cfg.AppRows*2;}
-        internal static bool Apply(Settings cfg,int payload)
+        // Six layout combinations per style (three row counts and a glass
+        // flag). Custom combinations live in a separate range above Exit.
+        internal const int PreferenceCount=6*ColorStyles.Count*3, CustomPreferences=0x600;
+        internal const int CustomCount=6*ColorStyles.Swatches*ColorStyles.Swatches*3;
+        internal static bool IsPreference(long command)
         {
-            if(payload<0 || payload>5)return false;
-            cfg.Glass=(payload&1)==1;cfg.AppRows=payload/2;return true;
+            return (command>=Preferences && command<Preferences+PreferenceCount) ||
+                (command>=CustomPreferences && command<CustomPreferences+CustomCount);
+        }
+        internal static int Encode(Settings cfg)
+        {
+            int bits=(cfg.Glass?1:0)+cfg.AppRows*2;
+            if(cfg.ColorStyle==ColorStyles.Custom)
+                return CustomPreferences+bits+6*(cfg.Background+ColorStyles.Swatches*(cfg.Accent+ColorStyles.Swatches*cfg.Material));
+            return Preferences+bits+6*(cfg.ColorStyle+ColorStyles.Count*cfg.Material);
+        }
+        internal static bool Apply(Settings cfg,int command)
+        {
+            if(!IsPreference(command))return false;
+            bool custom=command>=CustomPreferences;
+            int payload=command-(custom?CustomPreferences:Preferences);
+            cfg.Glass=(payload&1)==1;cfg.AppRows=(payload/2)%3;
+            int style=payload/6;
+            if(custom)
+            {
+                cfg.ColorStyle=ColorStyles.Custom;
+                cfg.Background=style%ColorStyles.Swatches;
+                cfg.Accent=style/ColorStyles.Swatches%ColorStyles.Swatches;
+                cfg.Material=style/(ColorStyles.Swatches*ColorStyles.Swatches);
+            }
+            else
+            {
+                cfg.ColorStyle=style%ColorStyles.Count;
+                cfg.Material=style/ColorStyles.Count;
+            }
+            return true;
         }
         internal int Ask(int command)
         {
@@ -34,7 +65,7 @@ namespace HardwareBar
         {
             if(disposed || !Companion(window))return 0;
             IntPtr answer;
-            if(SendCommand(window,ToDesktop,Handle,new IntPtr(command),BlockAndAbort,(command==Query || (command>=Preferences && command<Preferences+6))?150u:750u,out answer)==IntPtr.Zero)return 0;
+            if(SendCommand(window,ToDesktop,Handle,new IntPtr(command),BlockAndAbort,(command==Query || IsPreference(command))?150u:750u,out answer)==IntPtr.Zero)return 0;
             return unchecked((int)answer.ToInt64());
         }
         void SyncPreferences()
@@ -46,7 +77,7 @@ namespace HardwareBar
             // Do not wait on a busy companion on every toolbar tick. A newly
             // opened desktop or changed preference gets an immediate attempt.
             if(window==failedDesktop && values==failedState && unchecked(retryAt-Environment.TickCount)>0)return;
-            if(Ask(window,Preferences+values)==1)
+            if(Ask(window,values)==1)
             {
                 lastDesktop=window;lastState=values;failedDesktop=IntPtr.Zero;failedState=-1;
             }
@@ -61,7 +92,7 @@ namespace HardwareBar
             m.Result=IntPtr.Zero;
             if(disposed || !Companion(m.WParam))return;
             long raw=m.LParam.ToInt64();
-            if(raw!=Exit && (raw<Preferences || raw>Preferences+5))return;
+            if(raw!=Exit && !IsPreference(raw))return;
             int command=(int)raw;
             try
             {
@@ -69,7 +100,7 @@ namespace HardwareBar
                     if(disposed)return;
                     if(command==Exit){quit();return;}
                     var cfg=tools.Config;
-                    if(Encode(cfg)!=command-Preferences && Apply(cfg,command-Preferences))
+                    if(Encode(cfg)!=command && Apply(cfg,command))
                     {
                         cfg.Save();
                         if(tools.Repaint!=null)tools.Repaint();

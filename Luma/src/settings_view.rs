@@ -260,7 +260,7 @@ impl View<'_> {
             false,
         );
         let top = area.y + 75.;
-        let height = ((area.h - 353.) / 2.).clamp(65., 85.);
+        let height = ((area.h - 383.) / 2.).clamp(62., 85.);
         for (i, title, desc, icon, action) in [
             (
                 0,
@@ -341,47 +341,99 @@ impl View<'_> {
                 );
             }
         }
-        let mat = rect(area.x, top + 2. * (height + 10.) + 2., area.w, 135.);
+        let mat = rect(area.x, top + 2. * (height + 10.) + 2., area.w, 181.);
         self.glass(mat, self.accent);
-        let desc = if !s.book.glass {
-            "The desktop is opaque. The toolbar uses your custom colors."
-        } else if !s.transparency {
-            "Transparency is off in Windows."
-        } else if !s.glass_ok {
-            "A solid background is active on this display."
-        } else {
-            "Follow your Windows accent and transparency settings."
-        };
         p.label(
-            rect(mat.x + 21., mat.y + 12., mat.w - 42., 29.),
+            rect(mat.x + 20., mat.y + 9., 149., 32.),
             "Appearance",
             17.,
             610,
             INK,
             0,
         );
+        let desc = if s.book.glass && !s.glass() {
+            "Glass unavailable on this display"
+        } else if s.book.color_style >= windual_glass::STYLE_COUNT {
+            "Custom colors"
+        } else {
+            "Toolbar and desktop"
+        };
         p.label(
-            rect(mat.x + 21., mat.y + 41., mat.w - 42., 24.),
+            rect(mat.x + 144., mat.y + 10., mat.w - 311., 31.),
             desc,
-            13.5,
+            13.,
             430,
             TEXT,
             0,
         );
-        self.button(
-            rect(mat.x + 21., mat.y + 78., 124., 37.),
-            Hit::Glass(true),
-            "Glass",
-            None,
-            s.book.glass,
-        );
-        self.button(
-            rect(mat.x + 153., mat.y + 78., 124., 37.),
-            Hit::Glass(false),
-            "Solid",
-            None,
-            !s.book.glass,
-        );
+        let sync = rect(mat.r() - 143., mat.y + 9., 125., 32.);
+        self.button(sync, Hit::Colors, "Sync apps", Some('\u{e895}'), false);
+        let width = (mat.w - 30.) / windual_glass::STYLE_COUNT as f32;
+        for i in 0..windual_glass::STYLE_COUNT {
+            let swatch = windual_glass::palette(i).unwrap_or_else(|| windows_palette(s.accent));
+            let r = rect(mat.x + 19. + i as f32 * width, mat.y + 51., width - 8., 65.);
+            let chosen = s.book.color_style == i;
+            let hot = self.add(r, Hit::ColorStyle(i));
+            p.gradient(
+                r,
+                11.,
+                mix(swatch.glow, swatch.background, 0.08),
+                swatch.background,
+            );
+            p.clip(rect(r.x, r.y + 36., r.w, 29.));
+            p.fill(r, 11., rgba(swatch.background, 217));
+            p.unclip();
+            p.fill(rect(r.x + 11., r.y + 10., 16., 16.), 8., swatch.accent);
+            p.fill(rect(r.x + 22., r.y + 14., 12., 12.), 6., swatch.secondary);
+            p.stroke(
+                r,
+                11.,
+                rgba(
+                    swatch.accent,
+                    if chosen {
+                        255
+                    } else if hot {
+                        188
+                    } else {
+                        85
+                    },
+                ),
+                if chosen { 2. } else { 1. },
+            );
+            if chosen {
+                let tick = rect(r.r() - 26., r.y + 9., 18., 18.);
+                p.fill(tick, 9., swatch.accent);
+                p.glyph(tick, '\u{e73e}', 11., swatch.background);
+            }
+            p.label(
+                rect(r.x, r.y + 35., r.w, 30.),
+                swatch.name,
+                13.,
+                560,
+                if chosen { swatch.accent } else { INK },
+                1,
+            );
+        }
+        let width = (mat.w - 30.) / 4.;
+        for (i, finish) in [1, 0, 2, 3].into_iter().enumerate() {
+            let r = rect(
+                mat.x + 19. + i as f32 * width,
+                mat.y + 128.,
+                width - 8.,
+                36.,
+            );
+            if let Some(&name) = windual_glass::MATERIALS.get(finish) {
+                self.button(
+                    r,
+                    Hit::Material(finish),
+                    name,
+                    None,
+                    s.book.glass && s.book.material == finish,
+                );
+            } else {
+                self.button(r, Hit::Glass(false), "Solid", None, !s.book.glass);
+            }
+        }
         p.label(
             rect(area.x + 1., mat.b() + 13., area.w, 31.),
             "Windows personalization",

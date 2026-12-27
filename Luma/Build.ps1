@@ -67,6 +67,7 @@ try {
         Write-Output "Build completed at $built. Close Luma and run the build again to replace the running copy."
         return
     }
+    Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\windual_glass.dll') -Destination $PSScriptRoot -Force
     Copy-Item -LiteralPath $built -Destination $dest -Force
     Write-Output $dest
 }

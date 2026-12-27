@@ -5,7 +5,7 @@ use crate::usage::Sample;
 use crate::widgets::{Interaction, Part, Targets, BAR};
 
 pub fn draw_widget(p: &Canvas, s: &State, id: Widget, w: f32, h: f32, ui: Interaction) -> Targets {
-    let accent = mix(mix(s.accent, 0xfff7e8ff, 0.69), 0xffccacff, 0.42);
+    let accent = theme(s).accent;
     let mut v = View {
         p,
         s,
@@ -122,17 +122,22 @@ impl View<'_> {
         let face = rect(0.7, 0.7, w - 1.4, h - 1.4);
         let folded = h <= BAR + 2.;
         let radius = if folded { 10. } else { 14. };
-        let tint = mix(mix(0xff201e31, s.accent, 0.085), c, 0.14);
-        let shadow = mix(0xff151622, c, 0.065);
+        let style = theme(s);
+        let tint = mix(mix(style.surface, style.glow, 0.13), c, 0.08);
+        let shadow = mix(style.background, style.shade, 0.13);
         p.gradient(
             face,
             radius,
-            rgba(tint, if glass { 225 } else { 255 }),
-            rgba(shadow, if glass { 211 } else { 255 }),
+            rgba(tint, opacity(s, 211, 166, 239)),
+            rgba(shadow, opacity(s, 198, 159, 231)),
         );
         // The narrow header is the handle, separate from launch targets.
         p.clip(rect(0., 0., w, BAR));
-        p.fill(face, radius, if glass { 0x85070815 } else { 0xad0c0a1a });
+        p.fill(
+            face,
+            radius,
+            rgba(style.background, if glass { 113 } else { 173 }),
+        );
         p.gradient(face, radius, rgba(c, 21), 0x00171625);
         p.unclip();
         if !folded {
@@ -147,7 +152,9 @@ impl View<'_> {
             rgba(mix(c, INK, 0.55), 66)
         };
         p.stroke(face, radius, rim, if ui.receiving { 2.2 } else { 1. });
-        p.line(radius + 2., 1., w - radius - 2., 1., rgba(INK, 32), 0.8);
+        if glass {
+            p.lens(face, radius, style.accent, style.secondary, s.book.material);
+        }
         targets.header(w);
         let pad = if lit { 32. } else { 12. };
         let label = id.title(&s.book);

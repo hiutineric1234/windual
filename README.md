@@ -17,11 +17,23 @@ Open **Windual.exe** to manage everything. The [C# host](HardwareBar/README.md) 
 
 ![Example desktop widgets showing live charts, app rankings and playback controls](docs/widgets.png)
 
+## Colors and glass
+
+Choose a color under **Settings → Appearance** or right-click the bar and open **Appearance & effects → Colors**. Use **Windows** to follow the system accent, or pick **Ocean**, **Jade**, **Sunset**, **Orchid** or **Graphite**. Switch between **Clear**, **Regular**, **Frosted** and **Solid** without changing the palette. For a custom combination, go to **Layout → Custom colors** in the toolbar panel.
+
+![Windual Colors panel and all six toolbar styles](docs/color-styles.png)
+
+**Sync apps** opens the same color panel. Choose **Neither**, **Sable**, **Flow** or **Both**. Compatible builds of the Sable browser and Flow IME can follow [the local style file](docs/appearance-v1.md). Their own settings can override the shared theme. Windual keeps your Windows personalization settings. Use **Preview** to open the optional [Afterglow wallpaper](Wallpapers/Afterglow.png).
+
+The [shared Rust renderer](Luma/src/glass.rs) draws light and shade around the edges of controls. Windows supplies the backdrop for supported windows. Capture can also refract its already-frozen frame under the selector. The glass finishes take visual inspiration from [Glassloom](https://github.com/cloakyard/glassloom). Windual uses its existing Direct2D and Windows Forms interfaces.
+
 ## Apps and tools
 
 Click the four colored squares in the middle of the bar. Pick a tool or choose **Pin app or script**. Right-click a tile for its options. When an app opens, its icon appears on the bar. A number on the icon means you can choose between windows. A small star marks a suggestion based on visits this week.
 
 ![Example of the Tools grid, live app buttons and suggested apps](docs/apps-and-tools.png)
+
+Click the **⌃** beside the system controls to open Explorer's hidden icons beside the bar. Click again to close it. You can toggle this button under **Controls → Hidden system tray icons**. If the Windows chevron is disabled or unavailable, Windual offers taskbar settings and a way to show the Windows taskbar.
 
 To try Windual in place of the Windows taskbar, right-click a blank part of the bar and choose **Hide Windows taskbar while running**. It starts off on a new installation. Press **Ctrl + Alt + Shift + T** to bring the Windows taskbar back, or run `WindualRecovery.exe`. Your Windows auto-hide preference still applies. See [app switching and taskbar recovery](HardwareBar/README.md#apps-and-tools).
 
@@ -36,12 +48,12 @@ Build.cmd
 Windual.exe
 ```
 
-The first build uses the pinned dependencies in `Luma/Cargo.lock` and `Capture/Cargo.lock`. Keep `Windual.exe` together with `WindualRecovery.exe`, `Luma\Luma.exe` and `Capture\WindualCapture.exe` in the built folder layout. In a source checkout, **Windual.cmd** also builds any missing components before launching. **Build.cmd test** runs both Rust test suites and the toolbar checks.
+The first build uses the pinned dependencies in `Luma/Cargo.lock` and `Capture/Cargo.lock`. Keep `Windual.exe` together with `WindualRecovery.exe`, `Luma\Luma.exe`, `Luma\windual_glass.dll`, `Wallpapers\Afterglow.png` and `Capture\WindualCapture.exe` in the built folder layout. In a source checkout, **Windual.cmd** also builds any missing components before launching. **Build.cmd test** runs both Rust test suites and the toolbar checks.
 
 ## First use
 
 - **Open Windual** from the tray icon or the Start menu shortcut if installed. Click **Widgets**, then choose **Tools**, **Hardware** or **Groups**. Use **+ Add** to pin a card, or **Remove** to hide it. Right-click supported toolbar icons to show or remove the matching desktop widget.
-- **Manage startup** under **Settings → Start with Windows**. The single shortcut runs `Windual.exe --startup` to restore the bar and your pinned widgets without opening the manager. Choose **Toolbar settings** for monitors, position and shortcuts. Choose **Glass** or **Solid** for both components.
+- **Manage startup** under **Settings → Start with Windows**. The single shortcut runs `Windual.exe --startup` to restore the bar and your pinned widgets without opening the manager. Choose **Toolbar settings** for monitors, position and shortcuts. Open **Sync apps** to choose the shared color style and finish.
 - **Arrange the desktop** by dragging each title. Double-click a title to fold it. Drag the lower-right corner to resize. Open **Widgets → Lock layout** to prevent accidental moves.
 - **Check performance** by clicking a live widget. Under **Device → Top apps**, choose CPU, Memory or GPU, then choose 3, 5 or 8 apps. Select **Add to desktop** for a persistent panel. The toolbar's CPU, memory and GPU panels share these rankings. The Windual row groups its components so you can see their total private memory use.
 - **See frequent apps** under **Device → Most used → Start counting**. This is optional and starts from zero. Choose visits or active time for today or the last seven days. Pin **Most used** under **Widgets → Tools**.

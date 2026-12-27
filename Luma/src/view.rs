@@ -33,11 +33,38 @@ const SIDE: f32 = 205.;
 const TOP: f32 = 76.;
 const FIELD: Color = 0xff302a40;
 const EDIT: Color = 0xff262235;
+thread_local! {
+    // Native edit controls can ask for a brush while the window is already
+    // borrowed for layout. Keep just the two presentation colors separately.
+    static FIELDS: std::cell::Cell<[Color; 2]> = const { std::cell::Cell::new([FIELD, EDIT]) };
+}
 pub fn edit_color(index: usize) -> Color {
-    if index == 0 {
-        FIELD
-    } else {
-        EDIT
+    FIELDS.get()[usize::from(index != 0)]
+}
+fn theme(s: &State) -> windual_glass::Palette {
+    windual_glass::palette(s.book.color_style).unwrap_or_else(|| windows_palette(s.accent))
+}
+fn windows_palette(system: Color) -> windual_glass::Palette {
+    let accent = mix(mix(system, 0xfff7e8ff, 0.69), 0xffccacff, 0.42);
+    let background = mix(system, 0xff161523, 0.91);
+    windual_glass::Palette {
+        name: "Windows",
+        background,
+        accent,
+        secondary: mix(accent, 0xff78e8ff, 0.60),
+        surface: mix(background, 0xffffffff, 0.112),
+        glow: mix(accent, 0xff665cdf, 0.47),
+        shade: mix(background, 0xff4e649e, 0.64),
+    }
+}
+fn opacity(s: &State, regular: u8, clear: u8, frosted: u8) -> u8 {
+    if !s.glass() {
+        return 255;
+    }
+    match s.book.material {
+        1 => clear,
+        2 => frosted,
+        _ => regular,
     }
 }
 #[derive(Default)]
@@ -77,8 +104,13 @@ struct View<'a> {
     clip: Option<Rect>,
 }
 pub fn render(p: &Canvas, s: &State, w: f32, h: f32) -> Layout {
-    let base = mix(s.accent, 0xfff7e8ff, 0.69);
-    let accent = mix(base, 0xffccacff, 0.42);
+    let style = theme(s);
+    let accent = style.accent;
+    FIELDS.set(if s.book.color_style == 0 {
+        [FIELD, EDIT]
+    } else {
+        [style.surface, mix(style.background, style.surface, 0.64)]
+    });
     let mut v = View {
         p,
         s,
@@ -158,43 +190,51 @@ impl View<'_> {
         let p = self.p;
         let full = rect(0., 0., self.w, self.h);
         let glass = self.s.glass();
-        let base = mix(self.s.accent, 0xff161523, 0.91);
-        p.fill(full, 0., rgba(base, if glass { 158 } else { 255 }));
+        let style = theme(self.s);
+        p.fill(
+            full,
+            0.,
+            rgba(style.background, opacity(self.s, 158, 126, 212)),
+        );
         if glass {
             p.glow(
                 self.w * 0.15,
                 -30.,
                 self.w * 0.68,
                 self.h * 0.85,
-                rgba(mix(self.s.accent, 0xff695adc, 0.66), 128),
+                rgba(style.glow, 120),
             );
             p.glow(
                 self.w * 0.89,
                 self.h * 0.82,
                 self.w * 0.51,
                 self.h * 0.79,
-                0x4943649d,
+                rgba(style.shade, 92),
             );
             p.glow(
                 self.w * 0.88,
                 self.h * 0.02,
                 self.w * 0.43,
                 self.h * 0.51,
-                rgba(mix(self.s.accent, 0xffdc6fa6, 0.55), 96),
+                rgba(mix(style.secondary, style.shade, 0.6), 68),
             );
             p.glow(
                 self.w * 0.13,
                 self.h * 0.8,
                 self.w * 0.34,
                 self.h * 0.55,
-                0x373455a4,
+                rgba(style.glow, 49),
             );
             p.gradient(full, 0., 0x14ffffff, 0x06060812);
         }
         p.fill(
             rect(0., 0., SIDE, self.h),
             0.,
-            if glass { 0x35080518 } else { 0xff211c31 },
+            if glass {
+                rgba(style.background, 80)
+            } else {
+                mix(style.background, style.surface, 0.45)
+            },
         );
         p.line(SIDE, 0., SIDE, self.h, 0x19ffffff, 1.);
         p.line(1., 0.5, self.w - 1., 0.5, 0x29ffffff, 1.);
@@ -257,7 +297,7 @@ impl View<'_> {
         p.label(rect(72., 14., 125., 46.), "Windual", 24., 650, INK, 0);
         let r = rect(SIDE + 27., 18., self.w - SIDE - 414., 42.);
         let focused = self.s.focus == Some(0);
-        p.fill(r, 13., FIELD);
+        p.fill(r, 13., edit_color(0));
         p.stroke(
             r,
             13.,
@@ -477,7 +517,10 @@ impl View<'_> {
         p.fill(r.shift(0., 4.), 21., 0x12090716);
         p.gradient(r, 21., rgba(mix(c, INK, 0.53), 40), 0x0cffffff);
         p.stroke(r.inset(0.5), 21., rgba(mix(c, INK, 0.75), 51), 1.);
-        p.line(r.x + 22., r.y + 0.5, r.r() - 22., r.y + 0.5, 0x24ffffff, 1.);
+        if self.s.glass() {
+            let style = theme(self.s);
+            p.lens(r, 21., style.accent, style.secondary, self.s.book.material);
+        }
     }
     fn website(&self, r: Rect, l: &Link) {
         let p = self.p;
@@ -1236,7 +1279,7 @@ impl View<'_> {
     fn entry(&mut self, r: Rect, n: usize, name: &str, hint: &str) {
         let p = self.p;
         p.label(rect(r.x, r.y - 27., r.w, 24.), name, 13., 550, TEXT, 0);
-        p.fill(r, 11., EDIT);
+        p.fill(r, 11., edit_color(1));
         let hot = self.s.focus == Some(n);
         p.stroke(r, 11., if hot { self.accent } else { 0x32ffffff }, 1.);
         let field = rect(r.x + 13., r.y + 10., r.w - 26., 23.);
@@ -1286,7 +1329,16 @@ impl View<'_> {
         let r = rect((self.w - 450.) / 2., (self.h - height) / 2., 450., height);
         self.add(r, Hit::Empty);
         p.fill(r.shift(0., 8.), 22., 0x39020009);
-        p.gradient(r, 22., 0xff3d3254, 0xff211d32);
+        let style = theme(self.s);
+        p.gradient(
+            r,
+            22.,
+            mix(style.surface, style.glow, 0.18),
+            mix(style.surface, style.background, 0.58),
+        );
+        if self.s.glass() {
+            p.lens(r, 22., style.accent, style.secondary, self.s.book.material);
+        }
         p.stroke(r, 22., 0x51ffffff, 1.);
         let x = r.x + 26.;
         let y = r.y;

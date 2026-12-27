@@ -98,6 +98,7 @@ namespace HardwareBar
                 r.Y+=(int)Math.Round((1-intro)*9);
                 Fill(g,r,15,Theme.Mix(Card,color,.037f+hot*.135f));
                 Border(g,r,15,Color.FromArgb((int)(28+hot*99),color));
+                if(intro>=1 && (h || toolFocus==i))GlassLens.Draw(g,r,15,scale);
                 int rise=animated?(int)Math.Round(hot*2):0;
                 var box=new Rectangle(r.Left+(r.Width-38)/2,r.Y+11-rise,38,38);
                 Fill(g,box,13,Color.FromArgb((int)(29+18*hot),color));

@@ -409,6 +409,7 @@ namespace HardwareBar
         {
             if(Theme.Current.Glass)WindowsGlass.Background(g,ClientRectangle,true,true,alpha);
             else g.Clear(Strip.Base);
+            GlassLens.Draw(g,ClientRectangle,Theme.Current.Rounded?19:1,scale);
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=alpha?System.Drawing.Text.TextRenderingHint.AntiAliasGridFit:
                 System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;

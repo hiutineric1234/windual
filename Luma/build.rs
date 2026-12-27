@@ -89,8 +89,8 @@ END
         proc.args(["-i", "luma.rc", "-O", "coff", "-o", file]);
     } else {
         proc.args(["/nologo", "/fo", "luma.res", "luma.rc"]);
-        println!("cargo:rustc-link-arg=/MANIFEST:NO");
+        println!("cargo:rustc-link-arg-bin=luma=/MANIFEST:NO");
     }
     assert!(proc.current_dir(&dir).status().unwrap().success());
-    println!("cargo:rustc-link-arg={}", dir.join(file).display());
+    println!("cargo:rustc-link-arg-bin=luma={}", dir.join(file).display());
 }

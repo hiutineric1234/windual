@@ -417,7 +417,10 @@ unsafe fn send(hwnd: HWND, action: Hit) {
             w.s.focus = None;
             w.typing = None;
         }
-        if matches!(action, Hit::Glass(_)) {
+        if matches!(
+            action,
+            Hit::Glass(_) | Hit::ColorStyle(_) | Hit::Material(_)
+        ) {
             shell::theme(hwnd, &mut w.s);
         }
         if action == Hit::Go(Page::Appearance) {
@@ -443,6 +446,8 @@ unsafe fn send(hwnd: HWND, action: Hit) {
                 | Hit::Move(..)
                 | Hit::GroupMove(..)
                 | Hit::Glass(_)
+                | Hit::ColorStyle(_)
+                | Hit::Material(_)
                 | Hit::Star(_)
                 | Hit::Undo
         ) {
@@ -460,7 +465,10 @@ unsafe fn send(hwnd: HWND, action: Hit) {
                 }
             }
         }
-        if matches!(action, Hit::Glass(_) | Hit::AppRows(_)) {
+        if matches!(
+            action,
+            Hit::Glass(_) | Hit::ColorStyle(_) | Hit::Material(_) | Hit::AppRows(_)
+        ) {
             let _ = crate::suite::tell_host(hwnd, crate::suite::encode(&w.s.book));
         }
         if !matches!(action, Hit::SetWidget(_, _))
@@ -523,6 +531,12 @@ unsafe fn send(hwnd: HWND, action: Hit) {
             };
             if let Err(message) = result {
                 access(|w| w.s.notice(&message));
+                redraw(hwnd);
+            }
+        }
+        Request::Colors => {
+            if let Err(err) = shell::open_bar("--colors") {
+                access(|w| w.s.notice(&err));
                 redraw(hwnd);
             }
         }
@@ -784,20 +798,32 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 }
                 return LRESULT(DestroyWindow(hwnd).is_ok() as isize);
             }
-            if let Some((glass, rows)) = suite::decode(command) {
+            if let Some((glass, rows, style, material)) = suite::decode(command) {
                 let accepted = access(|w| {
-                    let old = (w.s.book.glass, w.s.book.extra.rows);
-                    if old == (glass, rows) {
+                    let old = (
+                        w.s.book.glass,
+                        w.s.book.extra.rows,
+                        w.s.book.color_style,
+                        w.s.book.material,
+                    );
+                    if old == (glass, rows, style, material) {
                         return true;
                     }
                     w.s.book.glass = glass;
+                    w.s.book.color_style = style;
+                    w.s.book.material = material;
                     w.s.book.extra.rows = rows;
                     if w.s.book.save(&w.s.target).is_err() {
-                        (w.s.book.glass, w.s.book.extra.rows) = old;
+                        (
+                            w.s.book.glass,
+                            w.s.book.extra.rows,
+                            w.s.book.color_style,
+                            w.s.book.material,
+                        ) = old;
                         w.s.notice("Could not save shared appearance and app settings.");
                         return false;
                     }
-                    if old.0 != glass {
+                    if old.0 != glass || old.2 != style || old.3 != material {
                         shell::theme(hwnd, &mut w.s);
                         w.sync_desktop();
                     } else {

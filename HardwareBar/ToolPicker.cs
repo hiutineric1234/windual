@@ -11,7 +11,7 @@ namespace HardwareBar
             Item.Net,Item.Disk,Item.Ram,Item.Cpu,Item.Gpu,Item.Vram,Item.Heat,Item.Fan
         };
         internal static readonly Item[] Controls={
-            Item.Bluetooth,Item.Wifi,Item.Display,Item.Sound,Item.Eject,Item.Input,Item.Quick,Item.Date
+            Item.Tray,Item.Bluetooth,Item.Wifi,Item.Display,Item.Sound,Item.Eject,Item.Input,Item.Quick,Item.Date
         };
     }
 

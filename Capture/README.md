@@ -4,6 +4,8 @@ Open **Tools → Capture** on the bar, choose a mode in the desktop **Capture** 
 
 ![Capture bar on a sample chart with Record video, Screenshot and Record GIF](../docs/capture-modes.png)
 
+The selector, recording controls and editor follow Windual's [local appearance settings](../docs/appearance-v1.md). Capture checks the theme when opening a selection or activating the editor. The Rust glass effect samples only the frozen selection image and draws behind the controls. Your exported screenshot, GIF, sticker or MP4 keeps its own colors.
+
 ## Keyboard and desktop access
 
 - **Keyboard** — In [Hardware Bar](../HardwareBar/README.md#capture-and-print-screen), open **Tools**, right-click **Capture**, choose Windual under **Default camera action**, then open **Capture shortcut**. Choose **Print Screen**, **Ctrl + Print Screen** or **Off**. New installations start with this shortcut off. Hardware Bar must be running to receive it. If Windows or another app owns a shortcut, try the other combination.

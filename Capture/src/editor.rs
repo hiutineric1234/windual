@@ -1,3 +1,4 @@
+use crate::appearance::current as appearance;
 use crate::{
     document::{Document, Edit, Mark, Tool, COLORS, TOOLS, XY},
     paint::*,
@@ -341,10 +342,14 @@ impl Editor {
         self.ui.hits.clear();
         self.view = rect(0., 0., 0., 0.);
         self.image = self.view;
-        p.gradient(rect(0., 0., w, h), 0., 0xff282541, 0xff181726);
-        p.glow(90., 0., w * 0.7, 280., 0x223b8fff);
+        appearance().editor(p, w, h);
         let cached = clip.cached();
-        p.dot(27., 31., 5., if cached { ACCENT } else { MINT });
+        p.dot(
+            27.,
+            31.,
+            5.,
+            if cached { appearance().accent } else { MINT },
+        );
         p.label(
             rect(44., 12., w - 374., 38.),
             if self.busy {
@@ -395,7 +400,7 @@ impl Editor {
             area.cx(),
             area.cy(),
             34.,
-            if hot { ACCENT } else { 0xee1d172e },
+            if hot { appearance().accent } else { 0xee1d172e },
         );
         p.glyph(
             rect(area.cx() - 27., area.cy() - 29., 58., 58.),
@@ -448,8 +453,7 @@ impl Editor {
     pub fn draw(&mut self, p: &Canvas, w: f32, h: f32) -> Result<(), String> {
         self.ui.hits.clear();
         self.arrange(w, h);
-        p.gradient(rect(0., 0., w, h), 0., 0xff29253e, 0xff1b192c);
-        p.glow(w * 0.25, 0., w * 0.6, 240., 0x242e77fe);
+        appearance().editor(p, w, h);
         p.line(16., 57., w - 16., 57., RIM, 1.);
         let video = self.doc.video();
         self.ui.button(
@@ -729,10 +733,14 @@ impl Editor {
         p.fill(
             rect(x(first), line.y, (x(last) - x(first)).max(1.), 6.),
             3.,
-            ACCENT,
+            appearance().accent,
         );
         for n in [first, last] {
-            p.fill(rect(x(n) - 4., y - 12., 8., 24.), 3., BLUE);
+            p.fill(
+                rect(x(n) - 4., y - 12., 8., 24.),
+                3.,
+                appearance().secondary,
+            );
         }
         p.dot(x(self.frame), y, 6., INK);
         let elapsed: u32 = (first..=last).map(|i| self.doc.delay(i)).sum();

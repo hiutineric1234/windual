@@ -191,6 +191,10 @@ pub struct Library {
     pub version: u8,
     pub groups: Vec<Group>,
     pub glass: bool,
+    #[serde(default)]
+    pub color_style: usize,
+    #[serde(default)]
+    pub material: usize,
     pub list: bool,
     #[serde(default)]
     pub position: Option<[i32; 4]>,
@@ -211,6 +215,8 @@ impl Library {
             version: 1,
             groups: vec![],
             glass: true,
+            color_style: 0,
+            material: 0,
             list: false,
             position: None,
             pinned: true,
@@ -359,7 +365,7 @@ impl Library {
             return Ok(Self::new(catalog));
         }
         let file = fs::read(path).map_err(|e| e.to_string())?;
-        let b: Self = serde_json::from_slice(&file).map_err(|_| {
+        let mut b: Self = serde_json::from_slice(&file).map_err(|_| {
             "The library is damaged. The original file has been preserved.".to_string()
         })?;
         if b.version != 1
@@ -374,6 +380,12 @@ impl Library {
             return Err(
                 "This library cannot be loaded. The original file has been preserved.".into(),
             );
+        }
+        if b.color_style >= windual_glass::ALL_STYLES {
+            b.color_style = 0;
+        }
+        if b.material >= windual_glass::MATERIALS.len() {
+            b.material = 0;
         }
         Ok(b)
     }

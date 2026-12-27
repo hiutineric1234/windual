@@ -1,3 +1,4 @@
+use crate::appearance::current as appearance;
 use crate::{
     document::{GifPreset, Tool},
     paint::*,
@@ -7,10 +8,7 @@ use crate::{
 pub const INK: Color = 0xfff7f4ff;
 pub const MUTED: Color = 0xffc2bdd5;
 pub const DARK: Color = 0xff201834;
-pub const PANEL: Color = 0xff302b45;
 pub const RIM: Color = 0x26ffffff;
-pub const ACCENT: Color = 0xffd0b1ff;
-pub const BLUE: Color = 0xffabceff;
 pub const RED: Color = 0xffff8e9f;
 pub const MINT: Color = 0xff80e9d4;
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Default)]
@@ -108,6 +106,8 @@ pub struct Ui {
     pub hot: Option<Action>,
     pub pressed: Option<Action>,
     pub hits: Vec<(Rect, Action)>,
+    // One Ui per frozen picker. This cache is dropped on Stop, Esc or selection.
+    glass: Option<(windual_glass::Lens, (i32, i32), Uploaded)>,
 }
 impl Ui {
     pub fn hit(&self, x: f32, y: f32) -> Option<Action> {
@@ -129,7 +129,11 @@ impl Ui {
         let hot = self.hot == Some(action);
         let down = hot && self.pressed == Some(action);
         let r = if down { r.inset(1.5) } else { r };
-        let c = if action == Action::Stop { RED } else { ACCENT };
+        let c = if action == Action::Stop {
+            RED
+        } else {
+            appearance().accent
+        };
         let fg = if strong {
             DARK
         } else if action == Action::Cancel && hot {
@@ -142,7 +146,7 @@ impl Ui {
                 r,
                 9.,
                 mix(c, INK, if hot { 0.38 } else { 0.12 }),
-                mix(c, BLUE, if hot { 0.56 } else { 0.23 }),
+                mix(c, appearance().secondary, if hot { 0.56 } else { 0.23 }),
             );
         } else {
             p.fill(r, 9., if hot { 0x2dffffff } else { 0x12ffffff });
@@ -162,6 +166,39 @@ impl Ui {
             p.label(rect(r.x + 30., r.y, r.w - 32., r.h), label, 13., 600, fg, 0);
         }
     }
+    fn backdrop(&mut self, p: &Canvas, bar: Rect, scale: f32, image: &crate::screen::Image) {
+        let style = appearance();
+        let Some(material) = style.finish else {
+            self.glass = None;
+            return;
+        };
+        let origin = (
+            (bar.x * scale).round() as i32,
+            (bar.y * scale).round() as i32,
+        );
+        let lens = windual_glass::Lens {
+            width: (bar.w * scale).round() as u32,
+            height: (bar.h * scale).round() as u32,
+            radius: 15. * scale,
+            scale,
+            material,
+            accent: style.accent,
+            secondary: style.secondary,
+        };
+        if !self
+            .glass
+            .as_ref()
+            .is_some_and(|(k, pos, _)| *k == lens && *pos == origin)
+        {
+            self.glass = lens
+                .refract(&image.pixels, image.w, origin)
+                .and_then(|b| p.upload(lens.width, lens.height, &b))
+                .map(|bitmap| (lens, origin, bitmap));
+        }
+        if let Some((_, _, bitmap)) = &self.glass {
+            p.draw_upload(bar, bitmap);
+        }
+    }
     pub fn selection(
         &mut self,
         p: &Canvas,
@@ -171,6 +208,7 @@ impl Ui {
         setup: Setup,
         drag: Option<Area>,
         scale: f32,
+        image: &crate::screen::Image,
     ) {
         self.hits.clear();
         let dim = 0x70111221;
@@ -194,7 +232,7 @@ impl Ui {
             let c = if setup.mode != Mode::Screenshot {
                 RED
             } else {
-                BLUE
+                appearance().secondary
             };
             p.stroke(r, 0., 0x97101524, 3.);
             p.stroke(r, 0., c, 1.5);
@@ -234,8 +272,8 @@ impl Ui {
         let y = if bottom { height - panel - 49. } else { 22. };
         let bar = rect(x, y, 620., panel);
         p.fill(bar.shift(0., 3.).inset(-2.), 16., 0x42000000);
-        p.gradient(bar, 15., PANEL, 0xff1c192e);
-        p.stroke(bar.inset(0.5), 15., 0x61d0bfff, 1.);
+        self.backdrop(p, bar, scale, image);
+        appearance().panel(p, bar, 15.);
         for (off, w, a, icon, label) in [
             (
                 9.,
@@ -274,7 +312,7 @@ impl Ui {
             self.quality(p, x, y + 56., setup);
         }
         let help = rect(bar.cx() - 213., bar.b() + 7., 426., 29.);
-        p.fill(help, 9., 0xe5161426);
+        p.fill(help, 9., rgba(appearance().background, 232));
         p.label(
             help,
             "Drag to select   ·   Space moves controls   ·   Esc cancels",
@@ -291,7 +329,7 @@ impl Ui {
             if video { "MP4" } else { "Output" },
             12.5,
             650,
-            ACCENT,
+            appearance().accent,
             0,
         );
         if video {
@@ -341,8 +379,7 @@ impl Ui {
         self.hits.clear();
         let (w, h) = setup.size(phase);
         let r = rect(0., 0., w as f32, h as f32);
-        p.gradient(r, 0., PANEL, 0xff1b182b);
-        p.stroke(r.inset(0.5), 0., 0x43cdbbff, 1.);
+        appearance().panel(p, r, 0.);
         let video = setup.mode == Mode::Video;
         let sticker = !video && setup.gif == GifPreset::Sticker;
         let (sw, sh) = setup.dimensions(area);
@@ -400,7 +437,14 @@ impl Ui {
             p.line(12., 61., 608., 61., RIM, 1.);
             self.quality(p, 0., 72., setup);
             if video {
-                p.label(rect(17., 116., 57., 32.), "Sound", 12.5, 650, ACCENT, 0);
+                p.label(
+                    rect(17., 116., 57., 32.),
+                    "Sound",
+                    12.5,
+                    650,
+                    appearance().accent,
+                    0,
+                );
                 for (off, w, sound) in [
                     (74., 103., Sound::Silent),
                     (183., 145., Sound::System),
@@ -467,7 +511,7 @@ impl Ui {
             if matches!(phase, Phase::Live(_)) {
                 RED
             } else {
-                ACCENT
+                appearance().accent
             },
         );
         p.label(rect(33., 8., 204., 28.), &title, 15., 640, INK, 0);

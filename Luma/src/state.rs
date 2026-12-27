@@ -49,6 +49,7 @@ pub enum Hit {
     ResetWidgets,
     Exit,
     Toolbar,
+    Colors,
     Close,
     Min,
     Max,
@@ -72,6 +73,8 @@ pub enum Hit {
     Hue(usize),
     Delete,
     Glass(bool),
+    ColorStyle(usize),
+    Material(usize),
     Startup,
     System(&'static str),
     Undo,
@@ -93,6 +96,7 @@ pub enum Request {
     Input(usize),
     Settings(&'static str),
     Toolbar,
+    Colors,
     OpenTool(crate::widgets::Widget),
 }
 pub struct State {
@@ -627,6 +631,7 @@ impl State {
             Hit::Dismiss => self.dismiss(),
             Hit::System(uri) => return Request::Settings(uri),
             Hit::Toolbar => return Request::Toolbar,
+            Hit::Colors => return Request::Colors,
             Hit::Startup => match crate::startup::set(!self.startup) {
                 Ok(on) => {
                     self.startup = on;
@@ -638,11 +643,21 @@ impl State {
                 }
                 Err(_) => self.notice("Could not update the Startup shortcut."),
             },
-            Hit::Glass(value) => {
-                let prior = self.book.glass;
-                self.book.glass = value;
+            Hit::Glass(_) | Hit::ColorStyle(_) | Hit::Material(_) => {
+                let prior = (self.book.glass, self.book.color_style, self.book.material);
+                match hit {
+                    Hit::Glass(value) => self.book.glass = value,
+                    Hit::ColorStyle(i) if i < windual_glass::STYLE_COUNT => {
+                        self.book.color_style = i;
+                    }
+                    Hit::Material(i) if i < windual_glass::MATERIALS.len() => {
+                        self.book.glass = true;
+                        self.book.material = i;
+                    }
+                    _ => return Request::None,
+                }
                 if self.book.save(&self.target).is_err() {
-                    self.book.glass = prior;
+                    (self.book.glass, self.book.color_style, self.book.material) = prior;
                     self.notice("Appearance could not be saved.")
                 }
             }
@@ -659,6 +674,8 @@ impl State {
                     }
                     old.extra = self.book.extra.clone();
                     old.glass = self.book.glass;
+                    old.color_style = self.book.color_style;
+                    old.material = self.book.material;
                     old.list = self.book.list;
                     if old.save(&self.target).is_ok() {
                         self.book = old;

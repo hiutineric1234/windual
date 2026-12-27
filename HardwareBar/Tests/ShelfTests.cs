@@ -158,7 +158,7 @@ internal static class ShelfTests
             }
             var overflow=apps.Skip(bar.VisiblePins).FirstOrDefault(s=>s.App.Active);
             if(bar.ActiveOverflow!=overflow)throw new Exception("Active app was lost in overflow");
-            if(cells.Count(c=>c.Kind==Item.Tools)!=1 || cells.Any(c=>c.Kind==Item.Screenshot || c.Kind==Item.AddShortcut) ||
+            if(cells.Count(c=>c.Kind==Item.Tray)!=1 || cells.Count(c=>c.Kind==Item.Tools)!=1 || cells.Any(c=>c.Kind==Item.Screenshot || c.Kind==Item.AddShortcut) ||
                 cells.Any(c=>c.Kind==Item.MoreShortcuts)!=(bar.VisiblePins<count))throw new Exception("Grouped overflow lost");
         }
         Test(true,"540 grouped layouts cover small screens, all three edges, alignment and overflow");

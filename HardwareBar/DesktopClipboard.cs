@@ -10,9 +10,11 @@ namespace HardwareBar
     internal sealed partial class Controller
     {
         DesktopLink desktopLink;
-        bool clipboardRuntime;
+        bool clipboardRuntime,publishingStyles;
         internal void EnableDesktopLink()
         {
+            publishingStyles=true;
+            ColorStyles.Publish();
             clipboardRuntime=true;
             Features.Clips.Enable(Config.RememberClips);
             Features.SyncClipPrivacy();

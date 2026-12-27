@@ -138,7 +138,7 @@ internal static class Check
         var previous=Theme.Current;
         try
         {
-            var cfg=new Settings{Glass=false,Background=4,Accent=3,Opacity=80,IconSize=110};
+            var cfg=new Settings{Glass=false,ColorStyle=ColorStyles.Custom,Background=4,Accent=3,Opacity=80,IconSize=110};
             Theme.Current=Settings.ParseLines(cfg.ToLines());
             Assert(!Theme.Current.Glass && Theme.Surface==Theme.Bases[4] &&
                 Theme.Accent==Theme.Accents[3],"Custom appearance survives restart");
@@ -160,6 +160,9 @@ internal static class Check
                 g.Flush();
                 Assert(image.GetPixel(38,382).A==255,"Opaque fallback remains readable");
                 Theme.Current.Glass=false;
+                Assert(Theme.Surface==WindowsGlass.Base && Theme.Accent==WindowsGlass.Accent,
+                    "Solid preserves the chosen Windows accent");
+                Theme.Current.ColorStyle=ColorStyles.Custom;
                 Assert(Theme.Surface==Theme.Bases[4] && Theme.Accent==Theme.Accents[3],
                     "Switching back restores the original palette");
             }
@@ -342,6 +345,7 @@ internal static class Check
             if(args.Contains("--live-only"))return TestDesktop();
             TestFeatures();
             var output=args[0];
+            StyleTests.Run(output);
             ShelfTests.Run(output);
             if(args.Contains("--shelf-only"))return 0;
             CaptureTests.Run(output);

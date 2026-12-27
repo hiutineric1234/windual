@@ -29,6 +29,7 @@ if /i "%~1"=="test" (
 cargo.exe build --release --locked || goto failed
 echo Built "%CARGO_TARGET_DIR%\release\luma.exe"
 if /i "%~1"=="build-only" goto done
+copy /y "%CARGO_TARGET_DIR%\release\windual_glass.dll" "%here%windual_glass.dll" >nul || goto failed
 copy /y "%CARGO_TARGET_DIR%\release\luma.exe" "%here%Luma.exe" >nul
 if errorlevel 1 (
   echo Close Luma before replacing the running copy. The release build remains in the target directory.

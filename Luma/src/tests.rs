@@ -50,11 +50,22 @@ fn desktop_position_group_edits_and_undo() {
     s.action(Hit::Star(k));
     s.change_group(k, 0);
     assert!(load(&s).get(Key(0, 4)).unwrap().star);
+    s.action(Hit::ColorStyle(3));
+    s.action(Hit::Material(2));
     s.action(Hit::Glass(false));
     s.action(Hit::Undo);
     assert!(s.book.get(k).unwrap().star);
     let current = load(&s);
     assert!(!current.glass && current.pinned);
+    assert_eq!((current.color_style, current.material), (3, 2));
+    s.action(Hit::ColorStyle(0));
+    assert!(!s.book.glass);
+    s.action(Hit::ColorStyle(2));
+    s.action(Hit::Material(1));
+    assert!(s.book.glass);
+    s.action(Hit::ColorStyle(usize::MAX));
+    s.action(Hit::Material(usize::MAX));
+    assert_eq!((s.book.color_style, s.book.material), (2, 1));
     assert_eq!(current.position, Some([-766, -1407, 1144, 732]));
     s.action(Hit::EditGroup(4));
     s.action(Hit::Delete);
@@ -175,6 +186,14 @@ fn native_controls_fit_and_remain_clickable() {
             assert!(options.boxes.iter().any(|(_, h)| *h == Hit::Startup));
             assert!(options.boxes.iter().any(|(_, h)| *h == Hit::Toolbar));
             assert!(options.boxes.iter().any(|(_, h)| *h == Hit::Exit));
+            for action in (0..6)
+                .map(Hit::ColorStyle)
+                .chain((0..3).map(Hit::Material))
+                .chain([Hit::Glass(false), Hit::Colors])
+            {
+                let (r, _) = options.boxes.iter().find(|(_, h)| *h == action).unwrap();
+                assert_eq!(options.hit(r.cx(), r.cy()), Some(action));
+            }
             s.action(Hit::Add(0));
             s.action(Hit::AddWeb);
             let modal = draw(&s);

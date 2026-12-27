@@ -171,6 +171,30 @@ pub fn open_bar(action: &str) -> std::result::Result<(), String> {
         .map_err(|_| "Could not open the Windual toolbar.".into())
 }
 fn transparency() -> bool {
+    use windows::Win32::UI::{
+        Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+        WindowsAndMessaging::{
+            GetSystemMetrics, SystemParametersInfoW, SM_REMOTESESSION, SPI_GETHIGHCONTRAST,
+        },
+    };
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        if GetSystemMetrics(SM_REMOTESESSION) != 0
+            || (SystemParametersInfoW(
+                SPI_GETHIGHCONTRAST,
+                contrast.cbSize,
+                Some((&mut contrast as *mut HIGHCONTRASTW).cast()),
+                Default::default(),
+            )
+            .is_ok()
+                && contrast.dwFlags.contains(HCF_HIGHCONTRASTON))
+        {
+            return false;
+        }
+    }
     let (mut value, mut size) = (1u32, 4u32);
     unsafe {
         let _ = RegGetValueW(

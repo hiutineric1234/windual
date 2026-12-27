@@ -66,12 +66,17 @@ internal static class SuiteTests
     {
         TestAppPacket();
         var config=new Settings();
-        for(int i=0;i<6;i++)
+        int combinations=0;
+        for(int command=0;command<=0x800;command++)
         {
-            if(!DesktopLink.Apply(config,i) || DesktopLink.Encode(config)!=i)throw new Exception("Shared preferences round trip");
+            bool allowed=command>=0x400 && command<0x46c || command>=0x600 && command<0x7c2;
+            if(DesktopLink.Apply(config,command)!=allowed || (allowed && DesktopLink.Encode(config)!=command))
+                throw new Exception("Shared preferences round trip");
+            if(allowed)combinations++;
         }
-        Expect(!DesktopLink.Apply(config,-1) && !DesktopLink.Apply(config,6) && config.Glass && config.AppRows==2,
-            "Shared glass and Top apps settings accept exactly six combinations");
+        Expect(combinations==558 && !DesktopLink.Apply(config,-1) && !DesktopLink.Apply(config,DesktopLink.Exit)
+            && config.Glass && config.AppRows==2 && config.Accent==4 && config.Background==4 && config.Material==2,
+            "Shared colors and layout accept exactly 558 combinations and reject unrelated commands");
         Expect((int)Controller.DesktopFor(Item.Clips)==9 && (int)Controller.DesktopFor(Item.Music)==6 &&
             (int)Controller.DesktopFor(Item.Screenshot)==7 && (int)Controller.DesktopFor(Item.TopApps)==4 &&
             Controller.DesktopFor(Item.Gpu)==DesktopTool.Graphics && Controller.DesktopFor(Item.Ram)==DesktopTool.Performance &&

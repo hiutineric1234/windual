@@ -9,7 +9,7 @@ namespace HardwareBar
         readonly BarEdge edgeMode;
         int trayPosition,trayLength;
 
-        void DrawSurface(Graphics g,bool glassBuffer,float phase)
+        void DrawSurface(Graphics g,bool glassBuffer,float phase,float scale)
         {
             var area=new Rectangle(0,0,Width,LogicalHeight);
             if(Theme.Current.Glass)WindowsGlass.Background(g,area,Vertical,false,glassBuffer);
@@ -22,6 +22,7 @@ namespace HardwareBar
                 if(!Vertical)g.DrawLine(line,0,LogicalHeight-1,Width,LogicalHeight-1);
                 else {int x=edgeMode==BarEdge.Right?1:Width-1;g.DrawLine(line,x,0,x,LogicalHeight);}
             }
+            if(!Docked)GlassLens.Draw(g,area,Theme.Current.Rounded?14:1,scale);
             if(trayLength<=0)return;
             int start=trayPosition+(int)Math.Round(trayShift*(1-phase));
             int span=trayLength+(int)Math.Round(trayStretch*(1-phase));
@@ -32,6 +33,8 @@ namespace HardwareBar
                 Vertical?LinearGradientMode.Vertical:LinearGradientMode.Horizontal))
             using(var outline=new Pen(Color.FromArgb(Theme.Current.Glass?61:31,Blue)))
             {g.FillPath(bg,path);g.DrawPath(outline,path);}
+            // Don't allocate one lens for every intermediate animation frame.
+            if(phase>=1 || trayStretch==0)GlassLens.Draw(g,group,Theme.Current.Rounded?16:5,scale);
         }
 
         void Highlight(Graphics g,Cell cell,float intensity,bool opened,bool pressed)

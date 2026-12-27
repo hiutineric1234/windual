@@ -4,6 +4,7 @@ mod library {
         s.encode_utf16().chain([0]).collect()
     }
 }
+mod appearance;
 mod document;
 mod editor;
 #[allow(dead_code)]

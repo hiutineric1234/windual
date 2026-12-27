@@ -70,17 +70,21 @@ namespace HardwareBar
         internal static void Background(Graphics g,Rectangle bounds,bool vertical,bool panel,bool native)
         {
             if(bounds.Width<1 || bounds.Height<1)return;
-            int tint=panel?193:75+Theme.Current.Opacity;
-            var first=Theme.Mix(Base,Theme.Mix(Accent,Color.FromArgb(102,92,223),.47f),panel?.24f:.32f);
-            var mid=Theme.Mix(Base,Accent,panel?.068f:.12f);
-            var last=Theme.Mix(Base,Color.FromArgb(78,100,158),.22f);
+            var cfg=Theme.Current;
+            var p=ColorStyles.Current;
+            int tint=panel?193:75+cfg.Opacity;
+            if(cfg.Material==1)tint-=panel?40:35;
+            if(cfg.Material==2)tint+=panel?40:54;
+            var first=Theme.Mix(p.Background,p.Glow,panel?.30f:.40f);
+            var mid=Theme.Mix(p.Background,p.Accent,panel?.068f:.12f);
+            var last=Theme.Mix(p.Background,p.Shade,.38f);
             int alpha=native?tint:255;
             using(var brush=new LinearGradientBrush(bounds,first,last,
                 vertical?LinearGradientMode.Vertical:LinearGradientMode.Horizontal))
             {
                 brush.InterpolationColors=new ColorBlend{
                     Colors=new[]{Color.FromArgb(alpha,first),Color.FromArgb(alpha,mid),
-                        Color.FromArgb(alpha,Theme.Mix(Base,Accent,.049f)),Color.FromArgb(alpha,last)},
+                        Color.FromArgb(alpha,Theme.Mix(p.Background,p.Accent,.049f)),Color.FromArgb(alpha,last)},
                     Positions=new[]{0f,.38f,.72f,1f}};
                 g.FillRectangle(brush,bounds);
             }

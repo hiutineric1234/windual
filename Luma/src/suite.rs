@@ -128,19 +128,43 @@ pub fn visible(book: &Library) -> isize {
         }
     })
 }
+const STYLE_COUNT: isize = windual_glass::STYLE_COUNT as isize;
+const PREFERENCE_COUNT: isize = 6 * STYLE_COUNT * windual_glass::MATERIALS.len() as isize;
+const CUSTOM: isize = 0x600;
+const CUSTOM_STYLES: isize = (windual_glass::SWATCHES * windual_glass::SWATCHES) as isize;
+const CUSTOM_COUNT: isize = 6 * CUSTOM_STYLES * windual_glass::MATERIALS.len() as isize;
 pub fn encode(book: &Library) -> isize {
     let rows = match book.extra.count() {
         3 => 0,
         8 => 2,
         _ => 1,
     };
-    PREFERENCES + rows * 2 + book.glass as isize
+    let style = book.color_style as isize;
+    let (base, offset, count) = if style >= STYLE_COUNT {
+        (CUSTOM, style - STYLE_COUNT, CUSTOM_STYLES)
+    } else {
+        (PREFERENCES, style, STYLE_COUNT)
+    };
+    base + rows * 2 + book.glass as isize + 6 * (offset + count * book.material as isize)
 }
-pub fn decode(raw: isize) -> Option<(bool, usize)> {
-    if !(PREFERENCES..PREFERENCES + 6).contains(&raw) {
+pub fn decode(raw: isize) -> Option<(bool, usize, usize, usize)> {
+    let (n, first, count) = if (PREFERENCES..PREFERENCES + PREFERENCE_COUNT).contains(&raw) {
+        ((raw - PREFERENCES) as usize, 0, windual_glass::STYLE_COUNT)
+    } else if (CUSTOM..CUSTOM + CUSTOM_COUNT).contains(&raw) {
+        (
+            (raw - CUSTOM) as usize,
+            windual_glass::STYLE_COUNT,
+            CUSTOM_STYLES as usize,
+        )
+    } else {
         return None;
-    }
-    Some((raw & 1 == 1, [3, 5, 8][((raw - PREFERENCES) / 2) as usize]))
+    };
+    Some((
+        n & 1 == 1,
+        [3, 5, 8][(n / 2) % 3],
+        first + (n / 6) % count,
+        n / (6 * count),
+    ))
 }
 #[cfg(test)]
 mod tests {
@@ -159,14 +183,29 @@ mod tests {
         }
         assert_eq!(widget_command(0x209), Some((Widget::Clipboard, true)));
         assert_eq!(widget_command(0x306), Some((Widget::Music, false)));
-        for bad in [0, QUERY, 0x20a, 0x310, 0x406, EXIT, isize::MAX, isize::MIN] {
+        for bad in [
+            0,
+            QUERY,
+            0x20a,
+            0x310,
+            0x46c,
+            EXIT,
+            0x5ff,
+            0x7c2,
+            isize::MAX,
+            isize::MIN,
+        ] {
             assert!(widget_command(bad).is_none() && decode(bad).is_none());
         }
-        for n in 0..6 {
-            let (glass, rows) = decode(PREFERENCES + n).unwrap();
+        assert_eq!(PREFERENCE_COUNT, 108);
+        assert_eq!(CUSTOM_COUNT, 450);
+        for command in (0x400..0x46c).chain(0x600..0x7c2) {
+            let (glass, rows, style, material) = decode(command).unwrap();
             book.glass = glass;
+            book.color_style = style;
+            book.material = material;
             book.extra.rows = rows;
-            assert_eq!(encode(&book), PREFERENCES + n);
+            assert_eq!(encode(&book), command);
         }
     }
 }

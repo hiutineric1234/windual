@@ -141,6 +141,7 @@ struct Picker {
     screen: Screen,
     scale: f32,
     image: Image,
+    frozen: Option<crate::paint::Uploaded>,
     ui: Ui,
     anchor: Option<(i32, i32)>,
     selection: Option<Area>,
@@ -403,6 +404,7 @@ impl Session {
         send_preview(self.main, pic)
     }
     unsafe fn edit(&mut self) {
+        crate::appearance::refresh();
         let Some(e) = self.editor.as_mut() else {
             return;
         };
@@ -500,6 +502,7 @@ impl Session {
         self.timer();
     }
     unsafe fn start(&mut self, mode: Mode) {
+        crate::appearance::refresh();
         if let Some(rec) = self.recorder.as_ref() {
             let _ = SetForegroundWindow(rec.window.0);
             return;
@@ -551,6 +554,7 @@ impl Session {
                 window,
                 screen,
                 image,
+                frozen: None,
                 scale,
                 ui: Ui::default(),
                 anchor: None,
@@ -1042,17 +1046,24 @@ impl Session {
             let scale = pick.scale;
             begin(p, scale)?;
             let (w, h) = (size.w as f32 / scale, size.h as f32 / scale);
-            if !p.image(
-                crate::paint::rect(0., 0., w, h),
-                pick.image.w,
-                pick.image.h,
-                &pick.image.pixels,
-            ) {
+            if pick.frozen.is_none() {
+                pick.frozen = p.upload(pick.image.w, pick.image.h, &pick.image.pixels);
+            }
+            let Some(frame) = &pick.frozen else {
                 let _ = p.finish();
                 return Err("Could not display the capture surface.".into());
-            }
-            pick.ui
-                .selection(p, w, h, self.lower, self.setup, pick.selection, scale);
+            };
+            p.draw_upload(crate::paint::rect(0., 0., w, h), frame);
+            pick.ui.selection(
+                p,
+                w,
+                h,
+                self.lower,
+                self.setup,
+                pick.selection,
+                scale,
+                &pick.image,
+            );
         } else if let Some(rec) = self.recorder.as_mut().filter(|r| r.window.0 == h) {
             begin(p, rec.scale)?;
             rec.ui.recording(p, rec.source, rec.setup, rec.phase());
@@ -1276,6 +1287,14 @@ impl Session {
     ) -> Reply<Option<LRESULT>> {
         let zero = Some(LRESULT(0));
         match msg {
+            WM_ACTIVATE if h == self.main && wp.0 & 0xffff != 0 => {
+                let previous = crate::appearance::current();
+                crate::appearance::refresh();
+                if previous != crate::appearance::current() {
+                    update(self.main);
+                }
+                return Ok(None);
+            }
             WM_TIMER if wp.0 == TICK => self.tick()?,
             WM_DISPLAYCHANGE | WM_WTSSESSION_CHANGE
                 if msg == WM_DISPLAYCHANGE || wp.0 == WTS_SESSION_LOCK as usize =>

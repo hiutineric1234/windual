@@ -29,6 +29,8 @@ namespace HardwareBar
         public bool ClipPictures, MaskClips;
         public bool GroupTools=true, RunningApps=true, HideWindowsBar;
         public int Suggestions=2;
+        public int ColorStyle, Material;
+        public bool SyncBrowser=true, SyncIme=true;
         internal long ClipPauseUntil; // UTC ticks only. Never write clipboard contents.
         public double X=1,Y=0;
         public string Target="";
@@ -110,6 +112,10 @@ namespace HardwareBar
                 if(a.Length>40 && bool.TryParse(a[40],out flag))o.RunningApps=flag;
                 o.Suggestions=Option(a,41,0,3,2);
                 if(a.Length>42 && bool.TryParse(a[42],out flag))o.HideWindowsBar=flag;
+                o.ColorStyle=Option(a,43,0,ColorStyles.Custom,a.Length<=43 && !o.Glass?ColorStyles.Custom:0);
+                o.Material=Option(a,44,0,2,0);
+                if(a.Length>45 && bool.TryParse(a[45],out flag))o.SyncBrowser=flag;
+                if(a.Length>46 && bool.TryParse(a[46],out flag))o.SyncIme=flag;
                 return o;
             } catch {return new Settings();}
         }
@@ -128,7 +134,8 @@ namespace HardwareBar
                 Rounded.ToString(),Alert.ToString(),RememberClips.ToString(),"GroupedControls",
                 TimerTone.ToString(),TimerLevel.ToString(),TimerPlays.ToString(),Motion.ToString(),InterfaceLevel.ToString(),OutputA,OutputB,ConvertFrom,ConvertTo,((int)Gaming).ToString(),Glass.ToString(),WindualCapture.ToString(),AppRows.ToString(),CaptureKeyMode.ToString(),
                 ClipPictures.ToString(),MaskClips.ToString(),ClipPauseUntil.ToString(CultureInfo.InvariantCulture),
-                GroupTools.ToString(),RunningApps.ToString(),Suggestions.ToString(),HideWindowsBar.ToString()};
+                GroupTools.ToString(),RunningApps.ToString(),Suggestions.ToString(),HideWindowsBar.ToString(),
+                ColorStyle.ToString(),Material.ToString(),SyncBrowser.ToString(),SyncIme.ToString()};
         }
         public void Save()
         {

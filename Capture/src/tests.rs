@@ -23,7 +23,7 @@ fn sample(p: &mut Canvas) -> Image {
         2,
     );
     for (j, (text, reading, color)) in [
-        ("CPU", "28%", ACCENT),
+        ("CPU", "28%", crate::appearance::current().accent),
         ("Memory", "62%", MINT),
         ("GPU", "14%", 0xffffba85),
     ]
@@ -192,6 +192,15 @@ fn editor_and_capture_strip_use_only_fixtures() {
         };
         let img = sample(&mut c);
         let mut editor = Editor::new(Document::still(23, img.clone())).unwrap();
+        let unchanged = editor.doc.rendered(0).unwrap();
+        for (i, finish) in [(1, Some(1)), (2, Some(2)), (4, None), (3, Some(0))] {
+            crate::appearance::fixture(i, finish);
+            c.begin(914, 572, 96.).unwrap();
+            editor.draw(&c, 914., 572.).unwrap();
+            c.finish().unwrap();
+            assert!(editor.doc.rendered(0).unwrap().pixels == unchanged.pixels);
+        }
+        crate::appearance::fixture(1, Some(0));
         for (w, h) in [(1080, 720), (844, 472), (1600, 815)] {
             c.begin(w, h, 96.).unwrap();
             editor.draw(&c, w as f32, h as f32).unwrap();
@@ -244,7 +253,7 @@ fn editor_and_capture_strip_use_only_fixtures() {
         c.begin(924, 470, 96.).unwrap();
         c.image(rect(0., 0., 924., 470.), img.w, img.h, &img.pixels);
         let mut setup = Setup::new(Mode::Video);
-        ui.selection(&c, 924., 470., false, setup, None, 1.);
+        ui.selection(&c, 924., 470., false, setup, None, 1., &img);
         c.finish().unwrap();
         save(&c, "selector");
         assert_eq!(ui.hit(240., 50.), Some(Action::Mode(Mode::Video)));
@@ -262,7 +271,7 @@ fn editor_and_capture_strip_use_only_fixtures() {
             }
             c.begin(924, 470, 96.).unwrap();
             c.image(rect(0., 0., 924., 470.), img.w, img.h, &img.pixels);
-            ui.selection(&c, 924., 470., false, setup, None, 1.);
+            ui.selection(&c, 924., 470., false, setup, None, 1., &img);
             c.finish().unwrap();
             if mode == Mode::Gif {
                 save(&c, "sticker-selector");

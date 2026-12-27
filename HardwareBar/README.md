@@ -20,6 +20,8 @@ GPU readings depend on the driver. Load represents the busiest engine on the sel
 
 ## Apps and tools
 
+Click the **⌃** beside the system controls to show Windows' own hidden tray icons next to this bar. Click it again to close the popup. Explorer owns the icons and handles their menus. The bar looks for a known Windows chevron through UI Automation. If the chevron is turned off, missing or unrecognized in the current display language, use **Taskbar settings** or restore the Windows taskbar. Toggle the Windual button under **Controls → Hidden system tray icons**.
+
 Click the **four colored squares** in the middle of the bar. Choose **Capture**, **Timer**, **Clipboard**, **Find app**, **Music** or **Calculator**. Use the arrow keys or Tab to move between tools and Enter to select. Right-click a tool or press Shift + F10 for options. **Alt + Left** returns to the grid. **Esc** closes it.
 
 ### Switching apps
@@ -30,7 +32,7 @@ Click the **four colored squares** in the middle of the bar. Choose **Capture**,
 - **+N** opens the rest of the list when space is tight. When the active app is in that list, its icon appears on the button and it comes first in the list. Right-click a running app or use **…** in that list to pin an app when a launch target is available. Right-click a pin to edit, move or remove it. Removing a pin leaves the original file intact. An open window remains available until it closes.
 - Right-click a blank part of the bar for **Apps & tools → Show open windows** and **Most used suggestions**. Choose Off, 1, 2 or 3. Windual defaults to two suggestions after you enable **Device → Most used → Start counting**. A star marks a suggested app. Windual skips apps that are already open or pinned and apps without a known local launch target.
 - The desktop shares up to 16 app names from seven days of local visit counts. Pausing counting removes suggestions. The bar reads window titles when you open the window picker or its menu and keeps them out of the usage history.
-- Change **Appearance & effects → Motion & sound → Motion** to **Full** for icon lifts, clicks, sliding app positions and the staggered Tools grid. Choose **Fade** for less motion or **Off** for none. Windual also respects the Windows menu animation setting.
+- Change **Appearance & effects → Effects → Motion** to **Full** for icon lifts, clicks, sliding app positions and the staggered Tools grid. Choose **Fade** for less motion or **Off** for none. Windual also respects the Windows menu animation setting.
 
 ### Replacing the Windows taskbar
 
@@ -136,9 +138,10 @@ The comparison uses the [PresentMon console tool](https://github.com/GameTechDev
 Click the pin next to **×** to keep a panel open. Drag its title to move it on the same monitor. **Close pinned panels** is in the toolbar settings menu. Click outside or press Esc to close a regular panel. Use the back arrow or Alt + Left to return from a device list. F5 refreshes supported device panels. Links with an external-window icon open separate Windows pages whose placement is managed by Windows.
 
 - **Show on** selects one or all displays. **Position** switches between the full-width top bar, the left or right edge, and a floating toolbar. Drag the dots to move the floating strip. Docked bars reserve space so maximized windows can use the rest of the desktop.
-- **Appearance & effects → Style → Windows glass** follows the Windows accent color and transparency preference, matching [Luma](../Luma/README.md). **Glass tint** adjusts the bar background while keeping the controls legible. Windows with transparency disabled use an opaque background.
-- **Custom** restores your saved background, accent and toolbar opacity. Either style lets you change icon size and corners. **Size** changes the entire toolbar. **Top bar alignment** moves the groups to the left, right or across the width.
-- **Motion & sound** under **Appearance & effects** offers **Off**, **Fade** and **Full**. Preview, adjust or mute interface taps here. Timer volume is independent.
+- **Appearance & effects → Colors** sets a Windows accent or one of five presets. Choose **Clear**, **Regular**, **Frosted** or **Solid**. When transparency is unavailable the bar uses an opaque background. The toolbar loads the [Rust glass renderer](../Luma/src/glass.rs) from `Luma\windual_glass.dll` and can run without its edge effects if the file is missing.
+- Under **Also match colors in**, choose **Neither**, **Sable**, **Flow** or **Both** for supported versions of those apps. The local [appearance file](../docs/appearance-v1.md) contains only color and sync settings. **Afterglow wallpaper → Preview** opens the image in your default viewer. You can also open the Colors panel with `Windual.exe --colors`.
+- **Layout** lets you combine a saved background and accent under **Custom colors**. It also controls glass tint, toolbar opacity, icon size and corners. **Size** in the main menu scales the entire toolbar. **Top bar alignment** moves the groups to the left, right or across the width.
+- **Effects** under **Appearance & effects** offers **Off**, **Fade** and **Full**. Preview, adjust or mute interface taps here. Timer volume is independent.
 - **Start with Windows** restores the toolbar and widgets together through one shortcut in the current user's Startup folder. The same switch is available in Windual's **Settings**. Right-click the tray icon and select **Hide toolbar** or **Show toolbar** to change the bar alone. **Exit Windual** closes both components.
 - Preferences and shortcuts live in `%LOCALAPPDATA%\HardwareBar`. **Reset layout** keeps saved shortcuts and the startup setting.
 

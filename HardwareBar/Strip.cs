@@ -10,7 +10,7 @@ namespace HardwareBar
 {
     internal enum Item { Grip, Net, Disk, Ram, Cpu, Gpu, Vram, Heat, Fan, Divider, Bluetooth, Wifi,
                          Display, Sound, Eject, Input, Search, Quick, Date, Microphone, Actions, Clips, Countdown, Appearance, Music, Calculator, None, TopApps,
-                         Screenshot, AddShortcut, MoreShortcuts, Tools, FirstPin=100 }
+                         Screenshot, AddShortcut, MoreShortcuts, Tools, Tray, FirstPin=100 }
     internal sealed class Reading
     {
         internal GpuShare[] AppGpu;
@@ -43,6 +43,7 @@ namespace HardwareBar
                     return Adapter+"\nLoad   "+N(Gpu,"0","%")+"     Temperature   "+N(Heat,"0.#"," °C")+
                         "\nVRAM   "+N(Vram,"0.0")+" / "+N(Capacity,"0.0"," GiB")+
                         "\nFan   "+N(Fan,"0"," RPM")+"     Clock   "+N(Clock,"0"," MHz");
+                case Item.Tray: return "Show hidden system tray icons";
                 case Item.Bluetooth: return "Bluetooth and devices";
                 case Item.Wifi: return "Available Wi-Fi networks";
                 case Item.Display: return "Display   ·   Brightness, contrast, input and projection";
@@ -278,7 +279,7 @@ namespace HardwareBar
             }
             else
             {
-                using(var p=Stroke(Theme.Track,2.6f)) g.DrawEllipse(p,4,8.5f,21,21);
+                using(var p=Stroke(Theme.Mix(Base,Ink,.245f),2.6f)) g.DrawEllipse(p,4,8.5f,21,21);
                 if(portion>0) using(var p=Stroke(c,2.6f)) g.DrawArc(p,4,8.5f,21,21,-90,Math.Max(1,360*portion));
             }
             if(Docked && !Vertical)
@@ -300,6 +301,9 @@ namespace HardwareBar
             {
                 switch(kind)
                 {
+                    case Item.Tray:
+                        p.Width=2.15f;p.LineJoin=LineJoin.Round;
+                        Line(g,p,5,15,12,8,19,15);break;
                     case Item.Music:
                         Line(g,p,9,17.6f,9,5,21,2.5f,21,15.6f);
                         g.DrawLine(p,9,8.5f,21,6);
@@ -395,7 +399,7 @@ namespace HardwareBar
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             g.ScaleTransform(scale,scale);
-            DrawSurface(g,glassBuffer,appPhase);
+            DrawSurface(g,glassBuffer,appPhase,scale);
             foreach(var cell in Cells)
             {
                 if(appPhase>=1 && !g.IsVisible(cell.X,cell.Y,cell.W,cell.H))continue;

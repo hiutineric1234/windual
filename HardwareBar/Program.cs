@@ -43,6 +43,7 @@ namespace HardwareBar
             bool pair=quiet || home || args.Contains("--widgets") || args.Contains("--frequent");
             bool first;
             using(var capture=new DesktopCapture())
+            using(var colors=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Windual_Colors_1"))
             using(var clips=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Windual_OpenClipboard_1"))
             using(var music=new EventWaitHandle(false,EventResetMode.AutoReset,DesktopPlayer.MusicEvent))
             using(var settings=new EventWaitHandle(false,EventResetMode.AutoReset,Windual.SettingsEvent))
@@ -56,13 +57,14 @@ namespace HardwareBar
                         MessageBox.Show("The desktop component is missing. The toolbar is still available.","Windual");
                 }
                 if(args.Contains("--settings"))settings.Set();
+                if(args.Contains("--colors"))colors.Set();
                 if(args.Contains("--music"))music.Set();
                 if(args.Contains("--clipboard"))clips.Set();
                 if(!first){
-                    if(!selecting && !args.Contains("--settings") && !args.Contains("--music") && !args.Contains("--clipboard") && !args.Contains("--host-only") && !pair)activation.Set();
+                    if(!selecting && !args.Contains("--colors") && !args.Contains("--settings") && !args.Contains("--music") && !args.Contains("--clipboard") && !args.Contains("--host-only") && !pair)activation.Set();
                     return;
                 }
-                using(var c=new Controller(activation,true,settings,music,clips))
+                using(var c=new Controller(activation,true,settings,music,clips,colors))
                 {
                     c.EnableCaptureKey();
                     c.EnableDesktopLink();
@@ -94,7 +96,7 @@ namespace HardwareBar
     {
         public Settings Config=Settings.Load();
         public Reading Current=new Reading();
-        readonly EventWaitHandle activation,musicRequest,clipRequest;
+        readonly EventWaitHandle activation,musicRequest,clipRequest,colorRequest;
         readonly DesktopPlayer desktopPlayer;
         readonly ManualResetEvent stop=new ManualResetEvent(false);
         readonly Thread worker;
@@ -114,13 +116,13 @@ namespace HardwareBar
         long lastTime=-1;
         bool hidden, disposed, clipPaused;
         readonly FeedbackPlayer feedback=new FeedbackPlayer();
-        public Controller(EventWaitHandle show,bool liveSound=false,EventWaitHandle request=null,EventWaitHandle music=null,EventWaitHandle clips=null)
+        public Controller(EventWaitHandle show,bool liveSound=false,EventWaitHandle request=null,EventWaitHandle music=null,EventWaitHandle clips=null,EventWaitHandle colors=null)
         {
             activation=show;
             settingsRequest=request;
             dispatcher.CreateControl();
             Features=new BarTools(Config);
-            musicRequest=music;clipRequest=clips;
+            musicRequest=music;clipRequest=clips;colorRequest=colors;
             if(music!=null)desktopPlayer=new DesktopPlayer(Features,OpenMusicFromDesktop);
             Features.Repaint=Restyle;
             if(liveSound)Features.PlaySound=cue=>{if(!disposed && !chime.IsPlaying)feedback.Play(cue,Config.InterfaceLevel);};
@@ -173,7 +175,7 @@ namespace HardwareBar
             try
             {
                 dispatcher.BeginInvoke((Action)delegate {
-                    if(!disposed && WindowsGlass.Refresh() && Config.Glass)Restyle();
+                    if(!disposed && WindowsGlass.Refresh())Restyle();
                 });
             }
             catch(InvalidOperationException){}
@@ -210,6 +212,7 @@ namespace HardwareBar
                 foreach(var bar in bars)bar.Invalidate();
             }
             if(activation.WaitOne(0)){hidden=false;Rebuild();}
+            if(colorRequest!=null && colorRequest.WaitOne(0))OpenSharedPanel(Item.Appearance);
             if(musicRequest!=null && musicRequest.WaitOne(0))OpenMusicFromDesktop();
             if(clipRequest!=null && clipRequest.WaitOne(0))OpenSharedPanel(Item.Clips);
             if(desktopPlayer!=null)desktopPlayer.Poll();
@@ -285,6 +288,7 @@ namespace HardwareBar
             HideNotice();
             ClosePanel(true);
             Theme.Current=Features.Config=Config;
+            if(publishingStyles)ColorStyles.Publish();
             shelf.Update(Pins,Config,windowList,recommended,knownPrograms);
             Features.Clips.Configure(Config.ClipPictures,Config.MaskClips);
             if(clipboardRuntime){Features.Clips.Enable(Config.RememberClips);Features.SyncClipPrivacy();}
@@ -305,6 +309,7 @@ namespace HardwareBar
         }
         void Restyle()
         {
+            if(publishingStyles)ColorStyles.Publish();
             foreach(var bar in bars)bar.Place();
             foreach(var window in panels.ToArray())window.Restyle();
         }
@@ -382,7 +387,7 @@ namespace HardwareBar
         static readonly Dictionary<Item,string> Names=new Dictionary<Item,string> {
             {Item.Net,"Network speed"},{Item.Disk,"Disk read and write"},{Item.Ram,"Memory use"},{Item.Cpu,"CPU load"},
             {Item.Gpu,"GPU load"},{Item.Vram,"Video memory"},{Item.Heat,"GPU temperature"},{Item.Fan,"GPU fan speed"},
-            {Item.Bluetooth,"Bluetooth"},{Item.Wifi,"Wi-Fi"},{Item.Display,"Display"},{Item.Sound,"Sound"},
+            {Item.Tray,"Hidden system tray icons"},{Item.Bluetooth,"Bluetooth"},{Item.Wifi,"Wi-Fi"},{Item.Display,"Display"},{Item.Sound,"Sound"},
             {Item.Eject,"Remove hardware"},{Item.Input,"Keyboard layouts"},
             {Item.Quick,"Toolbar settings"},{Item.Date,"Date and time"} };
         void ButtonMenu(ToolStripItemCollection items,Item[] group)

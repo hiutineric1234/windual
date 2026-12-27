@@ -308,6 +308,7 @@ namespace HardwareBar
             if(e.Button!=MouseButtons.Left)return;
             if(started!=item || chosen!=pin)return;
             ConfirmTap(item,pin);
+            if(item==Item.Tray){app.ToggleTray(this);return;}
             if(item==Item.Quick){app.ShowMenu(PointToScreen(e.Location));return;}
             if((item>Item.Grip && item<Item.None && item!=Item.Divider) || item==Item.Tools || item==Item.AddShortcut || (pin!=null && pin.IsTool))
             {

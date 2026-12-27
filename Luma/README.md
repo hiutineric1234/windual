@@ -22,7 +22,7 @@ If switching to a smaller screen makes the panels overlap, Luma tries a more com
 
 Luma saves widget positions in physical screen coordinates, including negative positions on stacked displays. When a monitor goes away, Windual fits the widgets to an available display and keeps their saved locations for reconnection. It also accounts for different display scaling. If Explorer restarts, Windual looks for the desktop view again. The launcher remains available if desktop attachment fails.
 
-**Settings → Glass** follows the Windows accent and transparency preferences. **Solid** uses an opaque background. Both choices apply to the toolbar and widgets and keep your wallpaper. **Settings → Start with Windows** restores both at sign-in. The default is off on new installations.
+**Settings → Appearance** offers the Windows accent and five color presets. Select Clear, Regular, Frosted or Solid independently. **Sync apps** opens the toolbar panel to manage Sable browser and Flow IME, edit custom colors under **Layout**, or preview the optional wallpaper. Windual leaves your Windows wallpaper in place. The [Rust renderer](src/glass.rs) caches glass highlights per size, DPI, color and finish. **Settings → Start with Windows** restores both at sign-in. The default is off on new installations.
 
 ## Performance and activity
 

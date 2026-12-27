@@ -227,6 +227,9 @@ impl Drop for Buffer {
     }
 }
 
+/// Owned by the picker for the lifetime of one frozen selection.
+pub struct Uploaded(ID2D1Bitmap);
+
 pub struct Canvas {
     factory: ID2D1Factory,
     rt: ID2D1DCRenderTarget,
@@ -235,6 +238,8 @@ pub struct Canvas {
     wic: IWICImagingFactory,
     fonts: RefCell<HashMap<(i32, i32), IDWriteTextFormat>>,
     icons: RefCell<HashMap<String, Option<ID2D1Bitmap>>>,
+    scale: f32,
+    lenses: RefCell<std::collections::VecDeque<(windual_glass::Lens, usize, ID2D1Bitmap)>>,
     surface: Buffer,
 }
 impl Canvas {
@@ -259,11 +264,14 @@ impl Canvas {
                 wic,
                 fonts: Default::default(),
                 icons: Default::default(),
+                scale: 1.,
+                lenses: Default::default(),
                 surface: Buffer::new(1, 1)?,
             })
         }
     }
     pub fn begin(&mut self, w: i32, h: i32, dpi: f32) -> Result<()> {
+        self.scale = dpi / 96.;
         if self.surface.w != w || self.surface.h != h {
             self.surface = Buffer::new(w, h)?;
         }
@@ -591,39 +599,99 @@ impl Canvas {
             self.rt.CreateBitmapFromWicBitmap(&converter, None).ok()
         }
     }
-    pub fn artwork(&self, r: Rect, bytes: &[u8]) -> bool {
-        self.image(r, 128, 128, bytes)
-    }
-    pub fn image(&self, r: Rect, width: u32, height: u32, bytes: &[u8]) -> bool {
-        if width == 0
-            || height == 0
-            || width > 32768
-            || height > 32768
-            || bytes.len() != width as usize * height as usize * 4
-        {
-            return false;
-        }
+    /// Cache the uploaded overlay on this render target, shared by every
+    /// widget. Redrawing a live graph must not recalculate its glass edge.
+    pub fn lens(&self, r: Rect, radius: f32, accent: Color, secondary: Color, material: usize) {
+        let scale = self.scale;
+        let key = windual_glass::Lens {
+            width: (r.w * scale).round() as u32,
+            height: (r.h * scale).round() as u32,
+            radius: radius * scale,
+            scale,
+            accent,
+            secondary,
+            material,
+        };
+        const MAX: usize = 12 * 1024 * 1024;
+        let Some(size) = key.size().filter(|n| *n <= MAX) else {
+            return;
+        };
+        let mut cache = self.lenses.borrow_mut();
+        let entry = if let Some(i) = cache.iter().position(|(k, _, _)| *k == key) {
+            cache.remove(i).unwrap()
+        } else {
+            let mut used = cache.iter().map(|item| item.1).sum::<usize>();
+            while used + size > MAX || cache.len() >= 32 {
+                let Some((_, n, _)) = cache.pop_back() else {
+                    break;
+                };
+                used -= n;
+            }
+            let mut bytes = vec![0; size];
+            if !key.render(&mut bytes) {
+                return;
+            }
+            let Some(image) = self.from_bgra(key.width, key.height, &bytes) else {
+                return;
+            };
+            (key, size, image)
+        };
         unsafe {
-            let Ok(wic) = self.wic.CreateBitmapFromMemory(
-                width,
-                height,
-                &GUID_WICPixelFormat32bppPBGRA,
-                4 * width,
-                bytes,
-            ) else {
-                return false;
-            };
-            let Ok(image) = self.rt.CreateBitmapFromWicBitmap(&wic, None) else {
-                return false;
-            };
             self.rt.DrawBitmap(
-                &image,
+                &entry.2,
                 Some(&r.raw()),
                 1.,
                 D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                 None,
             );
         }
+        cache.push_front(entry);
+    }
+    fn from_bgra(&self, width: u32, height: u32, bytes: &[u8]) -> Option<ID2D1Bitmap> {
+        unsafe {
+            let wic = self
+                .wic
+                .CreateBitmapFromMemory(
+                    width,
+                    height,
+                    &GUID_WICPixelFormat32bppPBGRA,
+                    4 * width,
+                    bytes,
+                )
+                .ok()?;
+            self.rt.CreateBitmapFromWicBitmap(&wic, None).ok()
+        }
+    }
+    pub fn artwork(&self, r: Rect, bytes: &[u8]) -> bool {
+        self.image(r, 128, 128, bytes)
+    }
+    pub fn upload(&self, width: u32, height: u32, bytes: &[u8]) -> Option<Uploaded> {
+        if width == 0
+            || height == 0
+            || width > 32768
+            || height > 32768
+            || bytes.len() != width as usize * height as usize * 4
+        {
+            return None;
+        }
+        self.from_bgra(width, height, bytes).map(Uploaded)
+    }
+    pub fn draw_upload(&self, r: Rect, image: &Uploaded) {
+        unsafe {
+            self.rt.DrawBitmap(
+                &image.0,
+                Some(&r.raw()),
+                1.,
+                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                None,
+            );
+        }
+    }
+    pub fn image(&self, r: Rect, width: u32, height: u32, bytes: &[u8]) -> bool {
+        let Some(image) = self.upload(width, height, bytes) else {
+            return false;
+        };
+        self.draw_upload(r, &image);
         true
     }
     pub fn file_icon(&self, r: Rect, target: &str) -> bool {

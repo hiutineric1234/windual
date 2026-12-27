@@ -79,7 +79,7 @@ namespace HardwareBar
                 case "Progman":case "WorkerW":case "tooltips_class32":case "SysShadow":
                 case "Windows.UI.Core.CoreWindow":case "#32768":case "MultitaskingViewFrame":
                 case "TaskListThumbnailWnd":case "ForegroundStaging":case "XamlExplorerHostIslandWindow":
-                case "NotifyIconOverflowWindow":case "Windows.UI.Composition.DesktopWindowContentBridge":
+                case "NotifyIconOverflowWindow":case "TopLevelWindowForOverflowXamlIsland":case "Windows.UI.Composition.DesktopWindowContentBridge":
                     return false;
                 default:return true;
             }
