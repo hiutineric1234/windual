@@ -3,6 +3,7 @@
 //! No wallpaper changes, Explorer restarts, global input hooks or key presses.
 use super::*;
 use crate::{
+    displays::{self, Display},
     library::Key,
     view::draw_widget,
     widgets::{Bounds, Interaction, Part, Targets, Widget, BAR},
@@ -94,7 +95,7 @@ impl Node {
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_NOPARENTNOTIFY | WS_EX_TOOLWINDOW,
             CLASS_WIDGET,
-            w!("Luma widget"),
+            w!("Windual widget"),
             WS_CHILD | WS_CLIPSIBLINGS,
             xy.x,
             xy.y,
@@ -190,6 +191,7 @@ struct Gesture {
     part: Part,
     start: POINT,
     initial: Bounds,
+    dpi: f32,
     moved: bool,
 }
 pub(super) struct Desktop {
@@ -233,7 +235,7 @@ impl Desktop {
         self.host = HWND::default();
     }
     pub(super) unsafe fn check(&mut self, s: &mut State, c: &mut Canvas, force: bool) {
-        let ids = s.book.visible_widgets();
+        let mut ids = s.book.visible_widgets();
         if ids.is_empty() {
             self.close();
             s.desktop_ok = true;
@@ -274,7 +276,20 @@ impl Desktop {
         self.dirty = false;
         self.restore = false;
         let origin = bounds(desk(&s.book));
-        let (main, dpi) = work(MonitorFromPoint(center(origin), MONITOR_DEFAULTTONEAREST));
+        let screens = Display::all();
+        let home = MonitorFromPoint(center(origin), MONITOR_DEFAULTTONEAREST);
+        let Some(main) = screens
+            .iter()
+            .find(|d| d.handle == home)
+            .copied()
+            .or_else(|| screens.first().copied())
+        else {
+            self.restore = true;
+            s.desktop_ok = false;
+            return;
+        };
+        // Reserve existing rectangles first. Newly added panels use free space.
+        ids.sort_by_key(|&id| s.book.widget(id).is_none_or(|p| p.bounds.is_none()));
         let mut save = false;
         self.nodes.retain(|n| ids.contains(&n.id));
         let mut allocated = Vec::new();
@@ -282,15 +297,17 @@ impl Desktop {
             let Some(place) = s.book.widget(id).copied() else {
                 continue;
             };
-            let mon = place
+            let at = place
                 .bounds
                 .map(|b| MonitorFromPoint(center(b), MONITOR_DEFAULTTONULL))
-                .filter(|m| !m.is_invalid());
-            let (mut r, area, scale) = if let (Some(existing), Some(m)) = (place.bounds, mon) {
-                let (workarea, scale) = work(m);
-                (existing, bounds(workarea), scale)
-            } else {
-                (id.home(bounds(main), origin, dpi), bounds(main), dpi)
+                .unwrap_or_default();
+            let screen = displays::choose(&screens, place.screen, at, main);
+            let area = screen.work;
+            let scale = screen.frame.scale();
+            let mut r = match (place.bounds, place.screen) {
+                (Some(saved), Some(frame)) => frame.project(saved, screen.frame),
+                (Some(saved), None) if !at.is_invalid() => saved,
+                _ => id.home(area, origin, scale),
             };
             r = id.constrain(r, area, scale);
             r = crate::widgets::free_slot(r, area, &allocated);
@@ -310,15 +327,29 @@ impl Desktop {
             node.dpi = scale;
             let _ = SetWindowTextW(
                 node.hwnd,
-                PCWSTR(wide(&format!("Luma · {}", id.title(&s.book))).as_ptr()),
+                PCWSTR(wide(&format!("Windual · {}", id.title(&s.book))).as_ptr()),
             );
             if node.paint(c, s).is_err() || node.position(host, true).is_err() {
                 self.restore = true;
                 continue;
             }
-            if place.bounds.is_none() {
+            let legacy = place.screen.is_none() && !at.is_invalid();
+            let identified = place.screen.is_some_and(|f| {
+                f.key == 0 && f.origin == screen.frame.origin && screen.frame.key != 0
+            });
+            if place.bounds.is_none() || legacy || identified {
                 if let Some(v) = s.book.widget_mut(id) {
-                    v.bounds = Some(r);
+                    if place.bounds.is_none() {
+                        v.bounds = Some(r);
+                    }
+                    v.screen = if identified {
+                        place.screen.map(|old| displays::Frame {
+                            key: screen.frame.key,
+                            ..old
+                        })
+                    } else {
+                        Some(screen.frame)
+                    };
                     save = true;
                 }
             }
@@ -340,7 +371,7 @@ impl Desktop {
         self.nodes.iter().any(|n| {
             !matches!(
                 n.id,
-                Widget::Group(_) | Widget::Capture | Widget::Notifications
+                Widget::Group(_) | Widget::Capture | Widget::Notifications | Widget::Clipboard
             ) && s.book.widget(n.id).is_some_and(|v| !v.collapsed)
                 && n.uncovered()
         })
@@ -349,7 +380,7 @@ impl Desktop {
         for n in &mut self.nodes {
             if !matches!(
                 n.id,
-                Widget::Group(_) | Widget::Capture | Widget::Notifications
+                Widget::Group(_) | Widget::Capture | Widget::Notifications | Widget::Clipboard
             ) && s.book.widget(n.id).is_some_and(|p| !p.collapsed)
                 && n.uncovered()
             {
@@ -416,6 +447,7 @@ impl Desktop {
                 | Part::RecordVideo
                 | Part::Photo(_)
                 | Part::NoticeApps
+                | Part::Clip(_)
                 | Part::ClearNotices,
             ) => IDC_HAND,
             _ => IDC_ARROW,
@@ -459,16 +491,21 @@ impl Desktop {
                         if resize {
                             r[2] += dx;
                             r[3] += dy;
-                        } else {
-                            r[0] += dx;
-                            r[1] += dy;
                         }
                         let monitor = MonitorFromPoint(
                             if resize { center(g.initial) } else { screen },
                             MONITOR_DEFAULTTONEAREST,
                         );
                         let (workarea, scale) = work(monitor);
-                        if resize {
+                        if !resize {
+                            r = displays::drag(
+                                g.initial,
+                                [g.start.x, g.start.y],
+                                [screen.x, screen.y],
+                                g.dpi,
+                                scale,
+                            );
+                        } else {
                             r[2] = r[2].min(workarea.right - r[0]);
                             r[3] = r[3].min(workarea.bottom - r[1]);
                         }
@@ -530,6 +567,7 @@ impl Desktop {
                     part,
                     start: screen,
                     initial: self.nodes[i].rect,
+                    dpi: self.nodes[i].dpi,
                     moved: false,
                 });
                 self.nodes[i].ui.pressed = Some(part);
@@ -579,16 +617,24 @@ impl Desktop {
                                 g.part == Part::Resize,
                                 scale,
                             );
+                            let original = s.book.widget(id).copied();
+                            let display = Display::read(MonitorFromPoint(
+                                center(r),
+                                MONITOR_DEFAULTTONEAREST,
+                            ));
                             self.nodes[i].rect = r;
+                            self.nodes[i].dpi = display.map_or(g.dpi, |d| d.frame.scale());
                             let _ = self.nodes[i].position(self.host, true);
                             if let Some(cfg) = s.book.widget_mut(id) {
                                 cfg.bounds = Some(r);
+                                cfg.screen = display.map(|d| d.frame);
                             }
                             if s.book.save(&s.target).is_err() {
-                                if let Some(cfg) = s.book.widget_mut(id) {
-                                    cfg.bounds = Some(g.initial);
+                                if let (Some(cfg), Some(old)) = (s.book.widget_mut(id), original) {
+                                    *cfg = old;
                                 }
                                 self.nodes[i].rect = g.initial;
+                                self.nodes[i].dpi = g.dpi;
                                 let _ = self.nodes[i].position(self.host, true);
                                 s.notice("Could not save widget position.");
                             }
@@ -618,8 +664,18 @@ impl Desktop {
                     return match part {
                         Part::Add => id.group().map(Hit::Add),
                         Part::Shortcut(k) => Some(Hit::Open(k)),
-                        Part::Manage => Some(Hit::Go(Page::Desktop)),
+                        Part::Manage => {
+                            s.widget_tab = id.section();
+                            Some(Hit::Go(Page::Desktop))
+                        }
                         Part::NoticeApps => Some(Hit::Go(Page::Notifications)),
+                        Part::Clip(action) => {
+                            if s.clips.act(action) {
+                                self.nodes[i].ui.row = 0;
+                            }
+                            self.repaint(i, c, s);
+                            None
+                        }
                         Part::ClearNotices => {
                             s.notices.clear();
                             self.nodes[i].ui.row = 0;
@@ -650,7 +706,7 @@ impl Desktop {
                             if !s.music.refresh(command)
                                 && crate::shell::open_bar("--music").is_err()
                             {
-                                s.notice("Open Hardware Bar to use the music player.");
+                                s.notice("Could not open the Windual music controls.");
                                 return Some(Hit::Go(Page::Desktop));
                             }
                             self.repaint(i, c, s);
@@ -669,6 +725,7 @@ impl Desktop {
                 if let Some(g) = self.gesture.take() {
                     if let Some(src) = self.index(g.source) {
                         self.nodes[src].rect = g.initial;
+                        self.nodes[src].dpi = g.dpi;
                     }
                     for n in &mut self.nodes {
                         n.ui.pressed = None;
@@ -681,7 +738,10 @@ impl Desktop {
                 return match part {
                     Part::Shortcut(k) => Some(Hit::Edit(k)),
                     Part::Title if id.group().is_some() => id.group().map(Hit::EditGroup),
-                    _ => Some(Hit::Go(Page::Desktop)),
+                    _ => {
+                        s.widget_tab = id.section();
+                        Some(Hit::Go(Page::Desktop))
+                    }
                 }
             }
             WM_MOUSEWHEEL => {

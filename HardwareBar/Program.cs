@@ -7,6 +7,12 @@ using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using System.Reflection;
+
+[assembly: AssemblyTitle("Windual")]
+[assembly: AssemblyProduct("Windual")]
+[assembly: AssemblyDescription("Desktop widgets and hardware controls")]
+[assembly: AssemblyVersion("0.1.0.0")]
 
 namespace HardwareBar
 {
@@ -18,32 +24,47 @@ namespace HardwareBar
             Host.Init();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if(args.Contains("--enable-startup")) { Startup.Set(true);return; }
+            if(args.Contains("--enable-startup") || args.Contains("--disable-startup"))
+            {
+                try{Startup.Set(args.Contains("--enable-startup"));}
+                catch(Exception){Environment.ExitCode=1;}
+                return;
+            }
+            if(Windual.Forward(args))return;
             if(args.Contains("--video"))
             {
                 if(!Windual.LaunchCapture("--video"))
                     MessageBox.Show("Video needs Windual Capture in the Capture folder.","Windual");
                 return;
             }
-            bool pair=args.Contains("--windual");
-            if(pair && !Windual.Launch(false))
-                MessageBox.Show("Luma could not start. Hardware Bar is still available.","Windual");
+            bool quiet=args.Contains("--startup") || args.Contains("--desktop") || args.Contains("--windual");
+            bool home=args.Contains("--home") || (Windual.IsHost && args.Length==0);
+            bool pair=quiet || home || args.Contains("--widgets") || args.Contains("--frequent");
             bool first;
             using(var capture=new DesktopCapture())
+            using(var clips=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Windual_OpenClipboard_1"))
             using(var music=new EventWaitHandle(false,EventResetMode.AutoReset,DesktopPlayer.MusicEvent))
             using(var settings=new EventWaitHandle(false,EventResetMode.AutoReset,Windual.SettingsEvent))
             using(var activation=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HardwareBar_Show_97a51",out first))
             {
                 bool selecting=capture.Request(args);
+                if(pair)
+                {
+                    string mode=quiet?"--desktop":args.Contains("--widgets")?"--widgets":args.Contains("--frequent")?"--frequent":"--home";
+                    if(!Windual.OpenSection(mode) && !quiet)
+                        MessageBox.Show("The desktop component is missing. The toolbar is still available.","Windual");
+                }
                 if(args.Contains("--settings"))settings.Set();
                 if(args.Contains("--music"))music.Set();
+                if(args.Contains("--clipboard"))clips.Set();
                 if(!first){
-                    if(!selecting && !args.Contains("--settings") && !args.Contains("--music") && !pair)activation.Set();
+                    if(!selecting && !args.Contains("--settings") && !args.Contains("--music") && !args.Contains("--clipboard") && !args.Contains("--host-only") && !pair)activation.Set();
                     return;
                 }
-                using(var c=new Controller(activation,true,settings,music))
+                using(var c=new Controller(activation,true,settings,music,clips))
                 {
                     c.EnableCaptureKey();
+                    c.EnableDesktopLink();
                     capture.Listen(c.CaptureFromDesktop);
                     Application.Run(c);
                 }
@@ -71,7 +92,7 @@ namespace HardwareBar
     {
         public Settings Config=Settings.Load();
         public Reading Current=new Reading();
-        readonly EventWaitHandle activation,musicRequest;
+        readonly EventWaitHandle activation,musicRequest,clipRequest;
         readonly DesktopPlayer desktopPlayer;
         readonly ManualResetEvent stop=new ManualResetEvent(false);
         readonly Thread worker;
@@ -91,22 +112,21 @@ namespace HardwareBar
         long lastTime=-1;
         bool hidden, disposed;
         readonly FeedbackPlayer feedback=new FeedbackPlayer();
-        public Controller(EventWaitHandle show,bool liveSound=false,EventWaitHandle request=null,EventWaitHandle music=null)
+        public Controller(EventWaitHandle show,bool liveSound=false,EventWaitHandle request=null,EventWaitHandle music=null,EventWaitHandle clips=null)
         {
             activation=show;
             settingsRequest=request;
             dispatcher.CreateControl();
             Features=new BarTools(Config);
-            musicRequest=music;
+            musicRequest=music;clipRequest=clips;
             if(music!=null)desktopPlayer=new DesktopPlayer(Features,OpenMusicFromDesktop);
             Features.Repaint=Restyle;
             if(liveSound)Features.PlaySound=cue=>{if(!disposed && !chime.IsPlaying)feedback.Play(cue,Config.InterfaceLevel);};
             InitializeAlerts();
             Theme.Current=Config;
-            if(Config.RememberClips)Features.Clips.Enable(true);
             tray.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            tray.Text="Hardware Bar";
-            tray.MouseClick+=(o,e)=>{if(e.Button==MouseButtons.Right) ShowMenu(Cursor.Position); else if(e.Button==MouseButtons.Left)Toggle();};
+            tray.Text="Windual";
+            tray.MouseClick+=(o,e)=>{if(e.Button==MouseButtons.Right) ShowMenu(Cursor.Position); else if(e.Button==MouseButtons.Left && !Windual.OpenHome())Toggle();};
             tray.Visible=true;
             SystemEvents.DisplaySettingsChanged+=DisplayChanged;
             SystemEvents.UserPreferenceChanged+=PreferenceChanged;
@@ -159,16 +179,24 @@ namespace HardwareBar
         void PowerChanged(object sender,PowerModeChangedEventArgs e) {if(e.Mode==PowerModes.Resume)RepositionSoon();}
         void SessionChanged(object sender,SessionSwitchEventArgs e)
         {
-            if(e.Reason==SessionSwitchReason.SessionLock && !disposed)
-                try{dispatcher.BeginInvoke((Action)delegate{if(!disposed){Studio.Interrupt();Features.Clips.Clear();}});}
-                catch(InvalidOperationException){}
+            bool locked=e.Reason==SessionSwitchReason.SessionLock || e.Reason==SessionSwitchReason.SessionLogoff ||
+                e.Reason==SessionSwitchReason.ConsoleDisconnect || e.Reason==SessionSwitchReason.RemoteDisconnect;
+            if(disposed || (!locked && e.Reason!=SessionSwitchReason.SessionUnlock &&
+                e.Reason!=SessionSwitchReason.ConsoleConnect && e.Reason!=SessionSwitchReason.RemoteConnect))return;
+            try{dispatcher.BeginInvoke((Action)delegate{
+                if(disposed)return;
+                if(locked)Studio.Interrupt();
+                Features.Clips.Suspend(locked);
+            });}catch(InvalidOperationException){}
         }
         public void RepositionSoon(){reposition=2;}
         void Tick(object sender,EventArgs e)
         {
             if(activation.WaitOne(0)){hidden=false;Rebuild();}
             if(musicRequest!=null && musicRequest.WaitOne(0))OpenMusicFromDesktop();
+            if(clipRequest!=null && clipRequest.WaitOne(0))OpenSharedPanel(Item.Clips);
             if(desktopPlayer!=null)desktopPlayer.Poll();
+            if(desktopLink!=null)desktopLink.Poll();
             if(settingsRequest!=null && settingsRequest.WaitOne(0))OpenSettingsFromLuma();
             if(reposition>0 && --reposition==0) Rebuild();
             UpdateDesktop(desktop.Read(Features.Game.Adjustment.Window));
@@ -177,6 +205,7 @@ namespace HardwareBar
         internal void UpdateDesktop(DesktopState windows)
         {
             bool requested=panels.Any(p=>p.NeedsAppUsage);
+            if(desktopLink!=null && desktopLink.DemandApps(requested))requested=false;
             if(appDemand!=requested){appDemand=requested;if(requested)samplingChange.Set();else Current.AppGpu=null;}
             var game=Features.Game;
             game.Update(windows,Config.Gaming,game.Now);
@@ -185,7 +214,7 @@ namespace HardwareBar
             if(paused!=suspend)
             {
                 paused=suspend;samplingChange.Set();
-                if(paused)tray.Text="Hardware Bar   ·   Game + video";
+                if(paused)tray.Text="Windual   ·   Game + video";
             }
             var timer=Features.Timer;
             timer.Check();
@@ -194,7 +223,7 @@ namespace HardwareBar
             {
                 Current=next;
                 Features.Trends.Add(next);
-                tray.Text="Hardware Bar   CPU "+Reading.N(next.Cpu,"0","%")+"   GPU "+Reading.N(next.Gpu,"0","%")+"   "+Reading.N(next.Heat,"0","°C");
+                tray.Text="Windual   CPU "+Reading.N(next.Cpu,"0","%")+"   GPU "+Reading.N(next.Gpu,"0","%")+"   "+Reading.N(next.Heat,"0","°C");
             }
             long time=DateTime.Now.Ticks/(Config.ShowSeconds?TimeSpan.TicksPerSecond:TimeSpan.TicksPerMinute);
             foreach(var bar in bars)
@@ -223,21 +252,23 @@ namespace HardwareBar
             foreach(var bar in bars)bar.Attach(!hidden);
             foreach(var panel in panels.ToArray())panel.ShowPinned(!hidden && panel.SourceBar.Visible);
         }
-        void OpenMusicFromDesktop()
+        void OpenMusicFromDesktop(){OpenSharedPanel(Item.Music);}
+        void OpenSharedPanel(Item item)
         {
             if(disposed || bars.Count==0)return;
-            var existing=panels.FirstOrDefault(p=>p.SourceItem==Item.Music && p.Visible);
+            var existing=panels.FirstOrDefault(p=>p.SourceItem==item && p.Visible);
             if(existing!=null){existing.ReturnToRoot();existing.Activate();return;}
             var bar=bars.FirstOrDefault(b=>b.Target.DeviceName==Config.Preferred().DeviceName)??bars.First();
             if(hidden)Toggle();
-            OpenPanel(bar,Item.Music,bar.AnchorFor(bar.FindButton(Item.Music)));
+            OpenPanel(bar,item,bar.AnchorFor(bar.FindButton(item)));
         }
         void Rebuild()
         {
             HideNotice();
             ClosePanel(true);
             Theme.Current=Features.Config=Config;
-            Features.Clips.Enable(Config.RememberClips);
+            Features.Clips.Configure(Config.ClipPictures,Config.MaskClips);
+            if(clipboardRuntime)Features.Clips.Enable(Config.RememberClips);
             foreach(var bar in bars)bar.Dispose();
             bars.Clear();
             refresh=Config.Seconds;
@@ -330,7 +361,7 @@ namespace HardwareBar
             foreach(var key in group)
                 Add(items,Names[key],()=>ToggleButton(key),!Config.Hidden.Contains(key));
         }
-        public void ShowMenu(Point p,Shortcut pin=null)
+        public void ShowMenu(Point p,Shortcut pin=null,Item item=Item.None)
         {
             ClosePanel();
             if(menu!=null)menu.Dispose();
@@ -343,7 +374,9 @@ namespace HardwareBar
                 BarMenuRenderer.ShowHere(menu,p);
                 return;
             }
-            Add(root,"Hardware Bar").Enabled=false;
+            if(Windual.Available)Add(root,"Open Windual…",()=>Windual.OpenHome());
+            else Add(root,"Hardware Bar").Enabled=false;
+            DesktopChoices(root,item);
             var data=Add(root,"Hardware").DropDownItems;
             ButtonMenu(data,ToolbarGroups.Hardware);
             data.Add(new ToolStripSeparator());
@@ -395,12 +428,12 @@ namespace HardwareBar
             Add(root,"Hide over full-screen apps",()=>Change(()=>Config.HideFullscreen=!Config.HideFullscreen),Config.HideFullscreen);
             Add(root,"Start with Windows",()=>{
                 try{Startup.Set(!Startup.Enabled);}
-                catch(Exception ex){MessageBox.Show(ex.Message,"Hardware Bar");}
+                catch(Exception ex){MessageBox.Show(ex.Message,"Windual");}
             },Startup.Enabled);
             Add(root,"Reset layout",()=>Change(()=>Config=new Settings(),true));
             root.Add(new ToolStripSeparator());
             Add(root,hidden?"Show toolbar":"Hide toolbar",Toggle);
-            Add(root,"Exit Hardware Bar",()=>dispatcher.BeginInvoke((Action)ExitThread));
+            Add(root,Windual.Available?"Exit Windual":"Exit Hardware Bar",()=>dispatcher.BeginInvoke((Action)ExitWindual));
             BarMenuRenderer.ShowHere(menu,p);
         }
         protected override void Dispose(bool disposing)
@@ -415,6 +448,7 @@ namespace HardwareBar
                 SystemEvents.SessionSwitch-=SessionChanged;
                 foreach(var panel in panels.ToArray())panel.Dispose();
                 if(desktopPlayer!=null)desktopPlayer.Dispose();
+                if(desktopLink!=null)desktopLink.Dispose();
                 if(hotkey!=null)hotkey.Dispose();
                 Studio.Dispose();DisposeAlerts();feedback.Dispose();
                 Features.Dispose();

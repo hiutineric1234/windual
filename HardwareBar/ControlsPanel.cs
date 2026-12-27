@@ -69,6 +69,7 @@ namespace HardwareBar
         {
             if(busy || refreshing)return;
             ticks++;
+            if(page==Item.Clips){ExpireClipConfirmation();return;}
             if(page==Item.TopApps){LoadApps();return;}
             if(page==Item.Music){ReadMusic();return;}
             if(page==Item.Display && gamePage){Build();return;}

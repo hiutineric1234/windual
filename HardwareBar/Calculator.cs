@@ -162,7 +162,7 @@ namespace HardwareBar
             if(calcHistory)
             {
                 Header("History","\uE81C");
-                if(calc.History.Count==0)Note("Completed calculations will appear here until you exit Hardware Bar.");
+                if(calc.History.Count==0)Note("Completed calculations will appear here until you exit Windual.");
                 else
                 {
                     Tile("Clear history","",()=>{calc.History.Clear();offset=0;},null,false,"\uE74D");

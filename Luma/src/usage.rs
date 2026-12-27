@@ -1,4 +1,4 @@
-use crate::library::wide;
+use crate::{app_feed::Subscriber, library::wide};
 use std::{
     collections::{HashMap, VecDeque},
     mem::size_of,
@@ -235,25 +235,30 @@ impl Sampler {
 pub struct Live {
     pub samples: VecDeque<Sample>,
     pub apps: Option<Vec<AppLoad>>,
-    kick: SyncSender<bool>,
+    pub toolbar: Option<Subscriber>,
+    kick: SyncSender<(bool, Option<Subscriber>)>,
     inbox: Receiver<(Sample, Option<Vec<AppLoad>>)>,
     last: Instant,
 }
 impl Live {
     pub fn new() -> Self {
-        let (kick, receiver) = mpsc::sync_channel(1);
+        let (kick, receiver) = mpsc::sync_channel::<(bool, Option<Subscriber>)>(1);
         let (tx, inbox) = mpsc::sync_channel(2);
         std::thread::spawn(move || {
             let mut reader = Sampler::new();
-            while let Ok(with_apps) = receiver.recv() {
-                let sample = reader.sample(with_apps);
+            while let Ok((with_apps, toolbar)) = receiver.recv() {
+                let sample = reader.sample(with_apps || toolbar.is_some_and(|s| s.current()));
+                if let (Some(subscriber), Some(rows)) = (toolbar, &reader.apps) {
+                    subscriber.publish(rows);
+                }
                 let _ = tx.try_send((sample, reader.apps.take()));
             }
         });
-        let _ = kick.try_send(false);
+        let _ = kick.try_send((false, None));
         Self {
             samples: VecDeque::new(),
             apps: None,
+            toolbar: None,
             kick,
             inbox,
             last: Instant::now(),
@@ -280,7 +285,9 @@ impl Live {
             self.samples.push_back(s);
         }
         self.last = Instant::now();
-        let _ = self.kick.try_send(with_apps);
+        let _ = self
+            .kick
+            .try_send((with_apps, self.toolbar.filter(Subscriber::current)));
     }
     pub fn latest(&self) -> Sample {
         self.samples.back().cloned().unwrap_or_default()

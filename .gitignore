@@ -2,6 +2,7 @@
 /.windual-toolchain
 /.vs/
 /Artifacts/
+/Windual.exe
 /HardwareBar/.vs/
 /HardwareBar/.tools/
 /HardwareBar/dist/

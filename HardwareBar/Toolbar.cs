@@ -256,7 +256,7 @@ namespace HardwareBar
             {
                 app.SwitchOutput(this);return;
             }
-            if(e.Button==MouseButtons.Right) {app.ShowMenu(PointToScreen(e.Location),pin);return;}
+            if(e.Button==MouseButtons.Right) {app.ShowMenu(PointToScreen(e.Location),pin,item);return;}
             if(e.Button==MouseButtons.Middle && item==Item.Sound)
             {
                 if(Volume.ToggleMute()) RefreshSound();

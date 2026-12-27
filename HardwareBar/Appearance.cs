@@ -31,7 +31,7 @@ namespace HardwareBar
         }
     }
 
-    internal sealed class BarTools : IDisposable
+    internal sealed partial class BarTools : IDisposable
     {
         public Settings Config;
         public readonly Countdown Timer;
@@ -41,14 +41,17 @@ namespace HardwareBar
         public readonly LocalDeck Deck=new LocalDeck();
         public bool LocalMode;
         public string MediaKey="";
-        public readonly ClipHistory Clips=new ClipHistory();
+        public readonly ClipHistory Clips;
         public readonly PerformanceHistory Trends=new PerformanceHistory();
         public Action Repaint;
         public Action<FeedbackCue> PlaySound;
         public void Feedback(FeedbackCue cue){if(PlaySound!=null)PlaySound(cue);}
         public Func<Flyout,bool> PreviewAlert;
         public string TimerScreen;
-        public BarTools(Settings config,Countdown timer=null){Config=config;Timer=timer??new Countdown();}
+        public BarTools(Settings config,Countdown timer=null,ClipHistory history=null)
+        {
+            Config=config;Timer=timer??new Countdown();Clips=history??new ClipHistory();
+        }
         public void Dispose(){Game.Dispose();Deck.Dispose();Clips.Dispose();}
     }
 

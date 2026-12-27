@@ -146,7 +146,7 @@ namespace HardwareBar
         void SwitchTo(Item next)
         {
             if(page==Item.TopApps){appSampler=null;appUsage=null;}
-            page=next;offset=0;message=null;busy=false;refreshing=false;generation++;ticks=0;
+            confirmClip=-1;page=next;offset=0;message=null;busy=false;refreshing=false;generation++;ticks=0;
             if(search!=null){search.Dispose();search=null;}
             Build();Fetch();
             if(search!=null)search.Focus();
@@ -398,7 +398,8 @@ namespace HardwareBar
             if(search!=null)
             {
                 Fill(g,new Rectangle(16,54,Body,40),8,Card);
-                Fill(g,new Rectangle(23,92,Body-14,2),1,Blue);
+                if(page==Item.Clips)Symbol(g,features.Clips.MaskAll?"\uE72E":"\uE721",new Rectangle(21,54,32,40),15,Sub);
+                else Fill(g,new Rectangle(23,92,Body-14,2),1,Blue);
             }
             foreach(var part in parts)if(part.Fixed)part.Draw(g,part.Rect,part==hover);
             var state=g.Save();

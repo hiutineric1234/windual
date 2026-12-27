@@ -54,7 +54,7 @@ namespace HardwareBar
                 return;
             }
             try {Host.Run(QuickLink.Normalize(shortcut.Target));}
-            catch(Exception ex) {MessageBox.Show(ex.Message+"\n\nRight-click the button to edit its target.","Hardware Bar");}
+            catch(Exception ex) {MessageBox.Show(ex.Message+"\n\nRight-click the button to edit its target.","Windual");}
         }
         void UpdatePins(List<Shortcut> next)
         {
@@ -132,6 +132,7 @@ namespace HardwareBar
         {
             int index=Pins.IndexOf(pin);
             Add(parent,"Open",()=>OpenLink(pin,anchor));
+            if(pin.IsTool)DesktopChoices(parent,pin.Tool);
             if(!pin.IsTool)Add(parent,"Edit shortcut…",()=>EditLink(pin,anchor));
             var positions=Add(parent,"Position shortcut").DropDownItems;
             Add(positions,"Shortcuts",()=>PositionPin(pin,Item.None),pin.After==Item.None);

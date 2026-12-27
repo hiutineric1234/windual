@@ -9,11 +9,16 @@ using System.Windows.Forms;
 
 namespace HardwareBar
 {
-    // The applications are independent. Always locate each companion
-    // relative to this installation, never via PATH or the current folder.
+    // Locate the desktop engine and Capture relative to the running host
+    // in this installation, never via PATH or the current folder.
     internal static class Windual
     {
         internal const string SettingsEvent=@"Local\Windual_HardwareBar_Settings_1";
+        internal static bool IsHost {get{return Path.GetFileName(Application.ExecutablePath).Equals("Windual.exe",StringComparison.OrdinalIgnoreCase);}}
+        internal static string BarFolder {get{return IsHost?Path.Combine(Application.StartupPath,"HardwareBar"):Application.StartupPath;}}
+        internal static string Root {get{return IsHost?Application.StartupPath:Path.GetDirectoryName(Application.StartupPath);}}
+        internal static string HostFile {get{return Path.Combine(Root,"Windual.exe");}}
+        internal static string DesktopFile {get{return LumaPath(BarFolder);}}
         internal static string LumaPath(string barDir)
         {
             var root=Directory.GetParent(barDir);
@@ -23,7 +28,7 @@ namespace HardwareBar
         [DllImport("user32.dll")]static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
         internal static void TimerFinished()
         {
-            var target=FindWindow("Luma.Desktop.Launcher.1","Luma");
+            var target=FindWindow("Luma.Desktop.Launcher.1",null);
             if(target!=IntPtr.Zero)PostMessage(target,0x8000+84,new IntPtr(1),IntPtr.Zero);
         }
         internal static string CapturePath(string barDir)
@@ -32,7 +37,7 @@ namespace HardwareBar
             return root==null?"":Path.Combine(root.FullName,"Capture","WindualCapture.exe");
         }
         internal static bool CaptureOpen {get{return FindWindow("Windual.Capture.Rust.1",null)!=IntPtr.Zero;}}
-        internal static bool CaptureAvailable {get{return File.Exists(CapturePath(Application.StartupPath));}}
+        internal static bool CaptureAvailable {get{return File.Exists(CapturePath(BarFolder));}}
         internal static bool CaptureMode(string mode)
         {
             return mode=="--capture" || mode=="--gif" || mode=="--video" || mode=="--edit";
@@ -40,12 +45,28 @@ namespace HardwareBar
         internal static bool LaunchCapture(string mode)
         {
             if(!CaptureMode(mode))return false;
-            return Run(CapturePath(Application.StartupPath),mode);
+            return Run(CapturePath(BarFolder),mode);
         }
-        internal static bool Available {get{return File.Exists(LumaPath(Application.StartupPath));}}
+        internal static bool Available {get{return File.Exists(DesktopFile);}}
         internal static bool Launch(bool edit,bool frequent=false)
         {
-            return Run(LumaPath(Application.StartupPath),frequent?"--frequent":edit?"--widgets":"--desktop");
+            return Run(DesktopFile,frequent?"--frequent":edit?"--widgets":"--desktop");
+        }
+        internal static bool OpenHome(){return Run(DesktopFile,"--home");}
+        internal static bool OpenSection(string mode)
+        {
+            if(mode!="--home" && mode!="--widgets" && mode!="--frequent" && mode!="--desktop")return false;
+            return Run(DesktopFile,mode);
+        }
+        internal static bool Forward(string[] args)
+        {
+            if(IsHost || !File.Exists(HostFile) || !File.Exists(DesktopFile))return false;
+            // Old pinned shortcuts keep working after upgrading. Never pass
+            // arbitrary paths from the command line to the new host.
+            string[] known={"--startup","--desktop","--windual","--home","--widgets","--frequent","--host-only",
+                "--settings","--clipboard","--music","--video","--capture","--gif"};
+            string mode=args.FirstOrDefault(a=>known.Contains(a))??"--home";
+            return Run(HostFile,mode);
         }
         static bool Run(string path,string args)
         {
@@ -63,11 +84,11 @@ namespace HardwareBar
         }
         internal static void OpenFrequent()
         {
-            if(!Launch(false,true))MessageBox.Show("Open Luma to see your most used apps.","Windual");
+            if(!Launch(false,true))MessageBox.Show("Open Windual to see your most used apps.","Windual");
         }
         internal static void OpenWidgets()
         {
-            if(!Launch(true))MessageBox.Show("Build Luma in the Windual folder to open desktop widgets.","Windual");
+            if(!Launch(true))MessageBox.Show("The desktop component is missing from this Windual installation.","Windual");
         }
     }
 

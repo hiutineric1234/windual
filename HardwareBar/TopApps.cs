@@ -27,7 +27,7 @@ namespace HardwareBar
                     case "explorer":return "File Explorer";
                     case "dwm":return "Desktop Window Manager";
                     case "svchost":return "Service Host";
-                    case "hardwarebar":return "Hardware Bar";
+                    case "hardwarebar":case "luma":case "windual":case "windualcapture":return "Windual";
                     default:return Name.Length<1?"App":Char.ToUpperInvariant(Name[0])+Name.Substring(1);
                 }
             }
@@ -54,6 +54,10 @@ namespace HardwareBar
         }
         internal static AppLoad Merge(Dictionary<string,AppLoad> groups,string name,double cpu,double bytes)
         {
+            switch(name.ToLowerInvariant())
+            {
+                case "hardwarebar":case "luma":case "windual":case "windualcapture":name="Windual";break;
+            }
             AppLoad value;
             if(!groups.TryGetValue(name,out value))groups[name]=value=new AppLoad{Name=name};
             value.Count++;
@@ -133,6 +137,11 @@ namespace HardwareBar
         void LoadApps()
         {
             if(refreshing || closed || parked || !Visible)return;
+            var shared=features.SharedUsage==null?null:features.SharedUsage();
+            if(shared!=null)
+            {
+                appSampler=null;appUsage=shared;message=null;Build();return;
+            }
             if(appSampler==null)appSampler=new AppSampler();
             var reader=appSampler;var shares=current().AppGpu;
             Query(()=>reader.Read(shares),rows=>{appUsage=rows;message=null;});
@@ -148,8 +157,8 @@ namespace HardwareBar
                 Note(appUsage!=null && appSort==2?"Waiting for GPU engine readings…":"Measuring app usage…");
             else
             {
-                var list=appUsage.OrderByDescending(a=>a.Metric(appSort)).ThenByDescending(a=>a.Memory)
-                    .ThenBy(a=>a.Name,StringComparer.OrdinalIgnoreCase).Take(count).ToArray();
+                var list=appUsage.Where(a=>!double.IsNaN(a.Metric(appSort))).OrderByDescending(a=>a.Metric(appSort)).ThenByDescending(a=>a.Memory)
+                    .ThenBy(a=>a.Caption,StringComparer.Ordinal).Take(count).ToArray();
                 var max=Math.Max(1,list[0].Metric(appSort));
                 var tint=new[]{Mint,Blue,Gold}[appSort];
                 Caption("By "+new[]{"CPU time","private memory","busiest GPU engine"}[appSort]+"   ·   Grouped by app");

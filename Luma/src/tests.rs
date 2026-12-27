@@ -148,9 +148,24 @@ fn native_controls_fit_and_remain_clickable() {
                     }));
             }
             s.action(Hit::Go(Page::Desktop));
+            use crate::widgets::{Section, Widget};
+            s.action(Hit::WidgetTab(Section::Tools));
+            let tools = draw(&s);
+            for id in Section::Tools.widgets(&s.book) {
+                assert!(tools.boxes.iter().any(|(_, h)| *h == Hit::SelectWidget(id)));
+            }
+            assert!(tools
+                .boxes
+                .iter()
+                .any(|(_, h)| *h == Hit::OpenTool(Widget::Clipboard)));
+            assert!(tools
+                .boxes
+                .iter()
+                .any(|(_, h)| *h == Hit::Go(Page::Notifications)));
+            s.action(Hit::WidgetTab(Section::Hardware));
             let desktop = draw(&s);
             assert!(desktop.boxes.iter().any(|(_, h)| *h == Hit::Pin));
-            assert!(desktop.boxes.iter().any(|(_, h)| *h == Hit::Toolbar));
+            assert!(desktop.boxes.iter().any(|(_, h)| *h == Hit::LockWidgets));
             assert!(desktop
                 .boxes
                 .iter()
@@ -158,6 +173,8 @@ fn native_controls_fit_and_remain_clickable() {
             s.action(Hit::Go(Page::Appearance));
             let options = draw(&s);
             assert!(options.boxes.iter().any(|(_, h)| *h == Hit::Startup));
+            assert!(options.boxes.iter().any(|(_, h)| *h == Hit::Toolbar));
+            assert!(options.boxes.iter().any(|(_, h)| *h == Hit::Exit));
             s.action(Hit::Add(0));
             s.action(Hit::AddWeb);
             let modal = draw(&s);
@@ -220,6 +237,12 @@ fn each_widget_has_independent_targets_and_respects_lock() {
                     if let Widget::Group(g) = id {
                         assert_eq!(l.hit(15., 15.), Part::Add);
                         assert!(l.boxes.iter().any(|(_, p)| *p == Part::Shortcut(Key(g, 0))));
+                    } else if id == Widget::Clipboard {
+                        assert!(l
+                            .boxes
+                            .iter()
+                            .any(|(_, p)| *p == Part::Clip(crate::clips::Action::Start)));
+                        assert!(!l.boxes.iter().any(|(_, p)| *p == Part::Activity));
                     } else if id == Widget::Notifications {
                         assert!(l.boxes.iter().any(|(_, p)| *p == Part::NoticeApps));
                     } else if id == Widget::Capture {
@@ -269,13 +292,15 @@ fn desktop_selections_and_lock_survive_restart() {
     assert_eq!(active, s.book.visible_widgets());
     s.action(Hit::SelectWidget(Widget::TopApps));
     s.action(Hit::SelectWidget(Widget::Frequent));
-    assert!(s.book.extra.capture.hidden);
+    assert!(s.book.extra.capture.hidden && s.book.extra.clipboard.hidden);
+    s.action(Hit::SelectWidget(Widget::Clipboard));
     s.action(Hit::SelectWidget(Widget::Capture));
     s.action(Hit::AppOrder(1));
     s.action(Hit::AppRows(8));
     let reload = Library::read(&s.target, &[]).unwrap();
     assert!(!reload.extra.top.hidden && !reload.extra.frequent.hidden);
     assert!(reload.visible_widgets().contains(&Widget::Capture));
+    assert!(reload.visible_widgets().contains(&Widget::Clipboard));
     assert!(!reload.extra.tracking && reload.extra.count() == 8 && reload.extra.sort() == 1);
     fs::remove_file(s.target).unwrap();
 }
@@ -366,6 +391,145 @@ fn example_views_use_only_fixtures() {
         crate::view::draw_widget(&c, &s, Widget::Disk, 285., 148., Default::default());
         c.finish().unwrap();
         let chart = c.pixels().to_vec();
+        {
+            use crate::clips::{Action, Content, Row, Tab};
+            use crate::widgets::{Interaction, Part};
+            s.clips.ready = true;
+            s.clips.enabled = true;
+            s.clips.pictures = true;
+            let mut thumb = Vec::new();
+            for y in 0..66 {
+                for x in 0..128 {
+                    let i = (y * 444 / 66 * 855 + x * 855 / 128) * 4;
+                    thumb.extend_from_slice(&chart[i..i + 4]);
+                }
+            }
+            s.clips.rows = vec![
+                Row {
+                    id: 21,
+                    minute: 14 * 60 + 32,
+                    content: Content::Text("Compare the two monitor layouts".into()),
+                },
+                Row {
+                    id: 20,
+                    minute: 14 * 60 + 30,
+                    content: Content::Image {
+                        width: 1140,
+                        height: 592,
+                        tw: 128,
+                        th: 66,
+                        pixels: thumb,
+                    },
+                },
+                Row {
+                    id: 19,
+                    minute: 14 * 60 + 27,
+                    content: Content::Hidden,
+                },
+                Row {
+                    id: 18,
+                    minute: 14 * 60 + 25,
+                    content: Content::Text("https://example.org/design".into()),
+                },
+                Row {
+                    id: 17,
+                    minute: 14 * 60 + 22,
+                    content: Content::Text("週五下午三點開會".into()),
+                },
+                Row {
+                    id: 16,
+                    minute: 14 * 60 + 16,
+                    content: Content::Text("Finish the presentation slides".into()),
+                },
+                Row {
+                    id: 15,
+                    minute: 14 * 60 + 12,
+                    content: Content::Text("Support both displays at full resolution".into()),
+                },
+                Row {
+                    id: 14,
+                    minute: 14 * 60 + 4,
+                    content: Content::Text(
+                        "Recheck the display scaling after reconnecting the second monitor".into(),
+                    ),
+                },
+            ];
+            for scale in [1., 1.25, 1.5, 2.] {
+                for (w, h) in [(440, 542), (346, 222), (432, 354)] {
+                    for variant in [
+                        "history", "settings", "pictures", "disabled", "empty", "confirm", "copied",
+                    ] {
+                        s.clips.enabled = variant != "disabled";
+                        s.clips.settings = variant == "settings";
+                        s.clips.tab = if variant == "pictures" {
+                            Tab::Pictures
+                        } else {
+                            Tab::All
+                        };
+                        s.clips.confirm = (variant == "confirm").then_some(Action::Clear);
+                        s.clips.copied = if variant == "copied" { 21 } else { 0 };
+                        let original =
+                            (variant == "empty").then(|| std::mem::take(&mut s.clips.rows));
+                        c.begin(
+                            (w as f32 * scale).round() as i32,
+                            (h as f32 * scale).round() as i32,
+                            96. * scale,
+                        )
+                        .unwrap();
+                        let targets = crate::view::draw_widget(
+                            &c,
+                            &s,
+                            Widget::Clipboard,
+                            w as f32,
+                            h as f32,
+                            Interaction::default(),
+                        );
+                        c.finish().unwrap();
+                        let has = |a| targets.boxes.iter().any(|(_, p)| *p == Part::Clip(a));
+                        for (rect, part) in &targets.boxes {
+                            if matches!(part, Part::Clip(_)) {
+                                assert_eq!(targets.hit(rect.cx(), rect.cy()), *part);
+                                assert!(
+                                    rect.x >= 0.
+                                        && rect.y >= crate::widgets::BAR
+                                        && rect.b() <= h as f32
+                                        && rect.r() <= w as f32
+                                );
+                            }
+                        }
+                        match variant {
+                            "settings" => assert!(
+                                has(Action::Mask) && has(Action::Pictures) && has(Action::Off)
+                            ),
+                            "pictures" => assert!(has(Action::Copy(20)) && !has(Action::Copy(21))),
+                            "disabled" => assert!(
+                                has(Action::Enable(true))
+                                    && has(Action::Enable(false))
+                                    && !has(Action::Copy(21))
+                            ),
+                            "empty" => assert!(!has(Action::Clear) && has(Action::Settings)),
+                            _ => assert!(
+                                has(Action::Copy(21))
+                                    && has(Action::Forget(21))
+                                    && has(Action::Clear)
+                                    && targets.max_row > 0
+                            ),
+                        }
+                        if scale == 1. {
+                            if let Some(dir) = folder.as_ref() {
+                                c.dump(&dir.join(format!("clipboard-{variant}-{w}-{h}.bmp")))
+                                    .unwrap();
+                            }
+                        }
+                        if let Some(rows) = original {
+                            s.clips.rows = rows;
+                        }
+                    }
+                }
+            }
+            s.clips = Default::default();
+        }
+
         s.preview = Some(crate::capture_link::Preview {
             id: 1,
             width: 1140,
@@ -454,7 +618,7 @@ fn example_views_use_only_fixtures() {
         s.notices.windows = true;
         for (id, name) in [
             ("windual:capture", "Windual Capture"),
-            ("windual:timer", "Hardware Bar timer"),
+            ("windual:timer", "Windual timer"),
             ("browser", "Browser"),
             ("studio", "Studio"),
             ("mail", "Mail"),
@@ -480,8 +644,16 @@ fn example_views_use_only_fixtures() {
             (Page::Frequent, "visits"),
             (Page::Monitor, "overview"),
             (Page::Desktop, "options"),
+            (Page::Desktop, "hardware"),
+            (Page::Appearance, "settings"),
         ] {
             s.action(Hit::Go(page));
+            if name == "hardware" {
+                s.action(Hit::WidgetTab(crate::widgets::Section::Hardware));
+            }
+            if name == "settings" {
+                s.startup = true;
+            }
             c.begin(923, 630, 96.).unwrap();
             render(&c, &s, 923., 630.);
             c.finish().unwrap();

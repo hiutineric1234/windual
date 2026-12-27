@@ -1,10 +1,10 @@
 @echo off
 setlocal
-if not exist "%~dp0HardwareBar\HardwareBar.exe" goto build
+if not exist "%~dp0Windual.exe" goto build
 if not exist "%~dp0Luma\Luma.exe" goto build
 if not exist "%~dp0Capture\WindualCapture.exe" goto build
 :launch
-start "" /d "%~dp0HardwareBar" "%~dp0HardwareBar\HardwareBar.exe" --windual
+start "" /d "%~dp0" "%~dp0Windual.exe"
 exit /b %errorlevel%
 :build
 call "%~dp0Build.cmd" || exit /b 1

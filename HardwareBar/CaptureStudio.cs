@@ -214,6 +214,7 @@ namespace HardwareBar
             else if(Windual.CaptureOpen)Add(list,"Open preview",()=>Windual.LaunchCapture("--edit"));
             list.Add(new ToolStripSeparator());
             if(PicPick.Installed)Add(list,"Capture with PicPick",CaptureWithPicPick);
+            DesktopChoices(list,Item.Screenshot);
             CaptureKeyMenu(list);
             CameraProviders(Add(list,"Default camera action").DropDownItems);
             BarMenuRenderer.ShowHere(menu,point);

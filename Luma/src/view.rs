@@ -1,4 +1,4 @@
-use crate::widgets::{Widget, DEVICES};
+use crate::widgets::Widget;
 use crate::{
     library::*,
     paint::*,
@@ -8,8 +8,12 @@ use crate::{
 use std::time::Instant;
 #[path = "apps_view.rs"]
 mod apps_view;
+#[path = "clipboard_view.rs"]
+mod clipboard_view;
 #[path = "notices_view.rs"]
 mod notices_view;
+#[path = "settings_view.rs"]
+mod settings_view;
 #[path = "widget_view.rs"]
 mod widget_view;
 pub use widget_view::draw_widget;
@@ -250,7 +254,7 @@ impl View<'_> {
     fn top(&mut self) {
         let p = self.p;
         mark(p, 23., 20., 38.);
-        p.label(rect(72., 14., 125., 46.), "Luma", 26., 650, INK, 0);
+        p.label(rect(72., 14., 125., 46.), "Windual", 24., 650, INK, 0);
         let r = rect(SIDE + 27., 18., self.w - SIDE - 414., 42.);
         let focused = self.s.focus == Some(0);
         p.fill(r, 13., FIELD);
@@ -279,6 +283,8 @@ impl View<'_> {
                     field,
                     if self.s.page == Page::Notifications {
                         "Filter notification apps"
+                    } else if field.w < 214. {
+                        "Search apps and links"
                     } else {
                         "Search apps, links and scripts"
                     },
@@ -459,8 +465,8 @@ impl View<'_> {
         self.side_row(
             self.h - 56.,
             Page::Appearance,
-            '\u{e790}',
-            "Appearance",
+            '\u{e713}',
+            "Settings",
             None,
             self.accent,
         );
@@ -1206,366 +1212,6 @@ impl View<'_> {
                 i,
                 true,
             );
-        }
-    }
-    fn widget_settings(&mut self, area: Rect) {
-        let s = self.s;
-        let p = self.p;
-        self.title(area,"Desktop widgets",
-            if !s.desktop_ok{"Waiting for Windows Explorer to restore the desktop."}
-            else if s.book.layout_locked{"Unlock the layout to move or resize a widget."}
-            else{"Drag a title to move it. Double-click to fold it. Drag the lower-right corner to resize."},false);
-        self.button(
-            rect(area.r() - 92., area.y + 1., 92., 38.),
-            Hit::Close,
-            "Done",
-            None,
-            true,
-        );
-        let entries = [
-            (
-                Hit::Pin,
-                if s.book.pinned {
-                    "Hide widgets"
-                } else {
-                    "Show widgets"
-                },
-                '\u{e7f4}',
-            ),
-            (
-                Hit::LockWidgets,
-                if s.book.layout_locked {
-                    "Unlock layout"
-                } else {
-                    "Lock layout"
-                },
-                if s.book.layout_locked {
-                    '\u{e785}'
-                } else {
-                    '\u{e72e}'
-                },
-            ),
-            (Hit::ResetWidgets, "Reset positions", '\u{e777}'),
-            (Hit::NewGroup, "New group", '\u{e710}'),
-        ];
-        let x = area.x;
-        let width = (area.w - 24.) / 4.;
-        for (i, (hit, text, ic)) in entries.iter().enumerate() {
-            self.button(
-                rect(x + i as f32 * (width + 8.), area.y + 73., width, 38.),
-                *hit,
-                text,
-                Some(*ic),
-                false,
-            );
-        }
-        let body = rect(x, area.y + 126., area.w, area.h - 176.);
-        self.l.content = body;
-        p.clip(body);
-        self.clip = Some(body);
-        let mut y = body.y - s.scroll;
-        let choices = vec![
-            ("Device activity", DEVICES.to_vec()),
-            (
-                "Tools",
-                vec![
-                    Widget::Music,
-                    Widget::Frequent,
-                    Widget::Capture,
-                    Widget::Notifications,
-                ],
-            ),
-            (
-                "Shortcut groups",
-                (0..s.book.groups.len()).map(Widget::Group).collect(),
-            ),
-        ];
-        let cols = 2;
-        let card_width = (area.w - 12.) / 2.;
-        for (title, items) in choices {
-            p.label(rect(x, y, area.w, 30.), title, 15.5, 600, INK, 0);
-            y += 37.;
-            for row in items.chunks(cols) {
-                for (i, id) in row.iter().copied().enumerate() {
-                    let r = rect(x + i as f32 * (card_width + 12.), y, card_width, 65.);
-                    if r.y > body.b() || r.b() < body.y {
-                        continue;
-                    }
-                    let selected = s.book.widget(id).is_some_and(|v| !v.hidden);
-                    let color = widget_view::hue(&s.book, id);
-                    p.fill(
-                        r,
-                        13.,
-                        if selected {
-                            rgba(color, 24)
-                        } else {
-                            0x0cffffff
-                        },
-                    );
-                    p.stroke(
-                        r.inset(0.5),
-                        13.,
-                        if selected {
-                            rgba(color, 54)
-                        } else {
-                            0x19ffffff
-                        },
-                        1.,
-                    );
-                    if let Widget::Group(_) = id {
-                        folder(p, rect(r.x + 14., r.y + 19., 26., 26.), color)
-                    } else {
-                        let ic = match id {
-                            Widget::Music => '\u{e8d6}',
-                            Widget::Capture => '\u{e722}',
-                            Widget::Notifications => '\u{ea8f}',
-                            Widget::Frequent => '\u{e823}',
-                            Widget::TopApps => '\u{e9d9}',
-                            Widget::Performance => '\u{e9d9}',
-                            Widget::Graphics => '\u{e7f4}',
-                            Widget::Network => '\u{e774}',
-                            Widget::Disk | Widget::Drives => '\u{eda2}',
-                            _ => '\u{e950}',
-                        };
-                        p.glyph(rect(r.x + 8., r.y, 38., 65.), ic, 19., color);
-                    }
-                    let inner = r.w
-                        - if id == Widget::Notifications && r.w >= 380. {
-                            self.button(
-                                rect(r.r() - 149., r.y + 15., 63., 35.),
-                                Hit::Go(Page::Notifications),
-                                "Apps",
-                                None,
-                                false,
-                            );
-                            201.
-                        } else {
-                            137.
-                        };
-                    p.label(
-                        rect(r.x + 49., r.y + 8., inner, 24.),
-                        id.title(&s.book),
-                        14.5,
-                        600,
-                        INK,
-                        0,
-                    );
-                    p.label(
-                        rect(r.x + 49., r.y + 31., inner, 24.),
-                        &id.description(&s.book),
-                        12.,
-                        430,
-                        TEXT,
-                        0,
-                    );
-                    self.button(
-                        rect(r.r() - 80., r.y + 15., 70., 35.),
-                        Hit::SelectWidget(id),
-                        if selected { "Remove" } else { "+ Add" },
-                        None,
-                        !selected,
-                    );
-                }
-                y += 74.;
-            }
-            y += 8.;
-        }
-        p.unclip();
-        self.clip = None;
-        self.l.max_scroll = (y - body.y + s.scroll - body.h).max(0.);
-        if self.l.max_scroll > 0. {
-            let thumb = (body.h * body.h / (body.h + self.l.max_scroll)).max(24.);
-            p.fill(
-                rect(
-                    body.r() + 10.,
-                    body.y + (body.h - thumb) * s.scroll / self.l.max_scroll,
-                    4.,
-                    thumb,
-                ),
-                2.,
-                0x59e3d9fc,
-            );
-        }
-        let message = if area.w < 740. {
-            "Shortcuts stay in your library."
-        } else if !s.book.pinned {
-            "Widgets are hidden. Your layout is saved."
-        } else {
-            "Removing a widget keeps its shortcuts in your library."
-        };
-        p.label(
-            rect(x, area.b() - 39., area.w - 296., 34.),
-            message,
-            13.,
-            440,
-            TEXT,
-            0,
-        );
-        self.button(
-            rect(area.r() - 275., area.b() - 40., 146., 37.),
-            Hit::Toolbar,
-            "Hardware Bar",
-            Some('\u{e713}'),
-            false,
-        );
-        self.button(
-            rect(area.r() - 119., area.b() - 40., 119., 37.),
-            Hit::Exit,
-            "Exit Luma",
-            Some('\u{e7e8}'),
-            false,
-        );
-    }
-    fn appearance(&mut self, area: Rect) {
-        self.title(
-            area,
-            "Appearance",
-            if area.h < 548. {
-                ""
-            } else {
-                "Luma follows the accent color on this PC."
-            },
-            false,
-        );
-        let card = rect(
-            area.x,
-            area.y + (area.h - 475.).clamp(42., 81.),
-            area.w,
-            147.,
-        );
-        self.glass(card, self.accent);
-        let p = self.p;
-        let x = card.x + 23.;
-        p.label(
-            rect(x, card.y + 14., 320., 32.),
-            "Window material",
-            17.,
-            600,
-            INK,
-            0,
-        );
-        let text = if !self.s.book.glass {
-            "Solid uses an opaque background."
-        } else if !self.s.transparency {
-            "Transparency is off in Windows."
-        } else if !self.s.glass_ok {
-            "A solid background is active on this display."
-        } else {
-            "Glass uses the Windows backdrop."
-        };
-        p.label(
-            rect(x, card.y + 46., card.w - 50., 26.),
-            text,
-            14.,
-            430,
-            TEXT,
-            0,
-        );
-        for (i, label) in ["Glass", "Solid"].iter().enumerate() {
-            self.button(
-                rect(x + i as f32 * 125., card.y + 87., 113., 39.),
-                Hit::Glass(i == 0),
-                label,
-                None,
-                self.s.book.glass == (i == 0),
-            );
-        }
-        for (n, c) in [self.s.accent, self.accent, 0xffe7d9fa]
-            .into_iter()
-            .enumerate()
-        {
-            p.dot(card.r() - 104. + n as f32 * 27., card.y + 106., 17., c);
-            p.ring(
-                card.r() - 104. + n as f32 * 27.,
-                card.y + 106.,
-                17.,
-                0x62ffffff,
-                1.,
-            );
-        }
-        let startup = rect(area.x, card.b() + 14., area.w, 66.);
-        p.fill(startup, 15., 0x12ffffff);
-        p.glyph(
-            rect(startup.x + 12., startup.y, 42., startup.h),
-            '\u{e7e8}',
-            19.,
-            self.accent,
-        );
-        p.label(
-            rect(startup.x + 63., startup.y + 6., startup.w - 180., 26.),
-            "Start with Windows",
-            15.,
-            600,
-            INK,
-            0,
-        );
-        p.label(
-            rect(startup.x + 63., startup.y + 30., startup.w - 180., 23.),
-            "Restore Luma in its saved position at sign-in.",
-            13.,
-            420,
-            DIM,
-            0,
-        );
-        self.button(
-            rect(startup.r() - 96., startup.y + 14., 78., 38.),
-            Hit::Startup,
-            if self.s.startup { "On" } else { "Off" },
-            None,
-            self.s.startup,
-        );
-        p.label(
-            rect(area.x, card.b() + 90., area.w, 30.),
-            "Windows personalization",
-            16.,
-            600,
-            INK,
-            0,
-        );
-        for (i, (title, info, ic, uri)) in [
-            (
-                "Colors",
-                "Accent color, dark mode and transparency",
-                '\u{e790}',
-                "ms-settings:colors",
-            ),
-            (
-                "Themes",
-                "Choose a Windows theme",
-                '\u{e771}',
-                "ms-settings:themes",
-            ),
-            (
-                "Visual effects",
-                "Animation and transparency options",
-                '\u{e7f4}',
-                "ms-settings:easeofaccess-visualeffects",
-            ),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let row = rect(area.x, card.b() + 130. + i as f32 * 70., area.w, 62.);
-            let hot = self.add(row, Hit::System(uri));
-            p.fill(row, 15., if hot { 0x23ffffff } else { 0x10ffffff });
-            p.glyph(rect(row.x + 12., row.y, 42., row.h), *ic, 19., self.accent);
-            p.label(
-                rect(row.x + 63., row.y + 8., row.w - 115., 26.),
-                title,
-                15.,
-                600,
-                INK,
-                0,
-            );
-            p.label(
-                rect(row.x + 63., row.y + 33., row.w - 115., 23.),
-                info,
-                13.,
-                420,
-                DIM,
-                0,
-            );
-            p.glyph(rect(row.r() - 47., row.y, 33., row.h), '\u{e8a7}', 15., DIM);
         }
     }
     fn toast(&mut self, s: &str) {

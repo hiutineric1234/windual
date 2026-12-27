@@ -5,31 +5,64 @@ using System.Windows.Forms;
 
 namespace HardwareBar
 {
-    // A shortcut for this user only. Leave unrelated startup items alone.
+    // One sign-in shortcut for this installation. A release may replace
+    // owned legacy shortcuts, never similarly named links to other apps.
     internal static class Startup
     {
         static readonly string Folder=Environment.GetFolderPath(Environment.SpecialFolder.Startup);
-        static readonly string Link=Path.Combine(Folder,"Hardware Bar.lnk");
-        public static bool Enabled { get { return File.Exists(Link); } }
-        public static void Set(bool enabled)
+        static string Target {get{return File.Exists(Windual.HostFile)?Windual.HostFile:Application.ExecutablePath;}}
+        static bool Matches(dynamic shell,string path,string target,string args)
         {
-            if (String.IsNullOrEmpty(Folder)) throw new IOException("Windows could not locate the Startup folder.");
-            if(!enabled && !Enabled) return;
+            if(!File.Exists(path))return false;
+            dynamic link=null;
+            try{
+                link=shell.CreateShortcut(path);
+                return String.Equals((string)link.TargetPath,target,StringComparison.OrdinalIgnoreCase) &&
+                    String.Equals(((string)link.Arguments??"").Trim(),args,StringComparison.OrdinalIgnoreCase);
+            }
+            finally{if(link!=null)Marshal.FinalReleaseComObject(link);}
+        }
+        internal static bool EnabledAt(string folder,string target)
+        {
+            var path=Path.Combine(folder,"Windual.lnk");
+            if(!File.Exists(path))return false;
+            dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+            try{return Matches(shell,path,target,"--startup");}
+            finally{Marshal.FinalReleaseComObject(shell);}
+        }
+        public static bool Enabled
+        {
+            get{try{return EnabledAt(Folder,Target);}catch(Exception){return false;}}
+        }
+        public static void Set(bool enabled){SetAt(Folder,Windual.Root,Target,enabled);}
+        internal static void SetAt(string folder,string root,string target,bool enabled)
+        {
+            if(String.IsNullOrEmpty(folder) || !Directory.Exists(folder))throw new IOException("Startup folder is unavailable.");
+            if(enabled && !File.Exists(target))throw new IOException("Windual could not be located.");
+            string path=Path.Combine(folder,"Windual.lnk");
+            string bar=Path.Combine(folder,"Hardware Bar.lnk"),widgets=Path.Combine(folder,"Luma desktop.lnk");
+            string oldBar=Path.Combine(root,"HardwareBar","HardwareBar.exe");
             dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
             dynamic shortcut=null;
             try
             {
-                shortcut=shell.CreateShortcut(Link);
-                if(Enabled && !String.Equals((string)shortcut.TargetPath,Application.ExecutablePath,StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("There is already a different Hardware Bar shortcut in the Startup folder.");
-                if(enabled)
+                bool owned=Matches(shell,path,target,"--startup");
+                if(!owned && File.Exists(path))throw new IOException("Another startup shortcut is named Windual.");
+                bool ownBar=Matches(shell,bar,oldBar,"") || Matches(shell,bar,oldBar,"--windual");
+                bool ownWidgets=Matches(shell,widgets,Path.Combine(root,"Luma","Luma.exe"),"--startup");
+                if(enabled && !owned)
                 {
-                    shortcut.TargetPath=Application.ExecutablePath;
-                    shortcut.WorkingDirectory=Application.StartupPath;
-                    shortcut.Description="Hardware Bar";
+                    shortcut=shell.CreateShortcut(path);
+                    shortcut.TargetPath=target;
+                    shortcut.WorkingDirectory=Path.GetDirectoryName(target);
+                    shortcut.Arguments="--startup";
+                    shortcut.Description="Restore the Windual toolbar and widgets at sign-in";
                     shortcut.Save();
+                    if(!Matches(shell,path,target,"--startup"))throw new IOException("Cannot verify the Windual startup shortcut.");
                 }
-                else File.Delete(Link);
+                if(ownBar)File.Delete(bar);
+                if(ownWidgets)File.Delete(widgets);
+                if(!enabled && owned)File.Delete(path);
             }
             finally
             {

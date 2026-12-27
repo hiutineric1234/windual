@@ -47,7 +47,7 @@ impl View<'_> {
         let message = if center.windows {
             "Only selected senders appear. Clear affects this widget only."
         } else {
-            "Windows grants access to all apps. Luma filters locally."
+            "Windows grants access to all apps. Windual filters locally."
         };
         p.label(
             rect(band.x + 16., band.y + 11., band.w - 184., 27.),

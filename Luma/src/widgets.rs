@@ -11,6 +11,8 @@ pub const GAP: i32 = 14;
 #[serde(default)]
 pub struct Placement {
     pub bounds: Option<Bounds>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen: Option<crate::displays::Frame>,
     pub hidden: bool,
     pub collapsed: bool,
 }
@@ -24,6 +26,7 @@ pub struct Extras {
     pub music: Placement,
     pub capture: Placement,
     pub notifications: Placement,
+    pub clipboard: Placement,
     pub sources: crate::notices::Settings,
     pub tracking: bool,
     pub order: usize,
@@ -41,6 +44,7 @@ impl Default for Extras {
             music: Default::default(),
             capture: off,
             notifications: off,
+            clipboard: off,
             sources: Default::default(),
             tracking: false,
             order: 0,
@@ -82,6 +86,29 @@ pub enum Widget {
     Music,
     Capture,
     Notifications,
+    Clipboard,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Section {
+    #[default]
+    Tools,
+    Hardware,
+    Groups,
+}
+impl Section {
+    pub fn widgets(self, book: &Library) -> Vec<Widget> {
+        match self {
+            Self::Tools => vec![
+                Widget::Clipboard,
+                Widget::Capture,
+                Widget::Music,
+                Widget::Notifications,
+                Widget::Frequent,
+            ],
+            Self::Hardware => DEVICES.to_vec(),
+            Self::Groups => (0..book.groups.len()).map(Widget::Group).collect(),
+        }
+    }
 }
 pub const DEVICES: [Widget; 7] = [
     Widget::Performance,
@@ -94,6 +121,15 @@ pub const DEVICES: [Widget; 7] = [
 ];
 
 impl Widget {
+    pub fn section(self) -> Section {
+        if self.group().is_some() {
+            Section::Groups
+        } else if DEVICES.contains(&self) {
+            Section::Hardware
+        } else {
+            Section::Tools
+        }
+    }
     fn slot(self) -> Option<usize> {
         DEVICES.iter().position(|id| *id == self)
     }
@@ -118,6 +154,7 @@ impl Widget {
             Self::Music => "Now playing",
             Self::Capture => "Capture",
             Self::Notifications => "Notifications",
+            Self::Clipboard => "Clipboard",
         }
     }
     pub fn description(self, book: &Library) -> String {
@@ -127,16 +164,17 @@ impl Widget {
                 format!("{count} shortcut{}", if count == 1 { "" } else { "s" })
             }
             Self::Performance => "CPU, memory and GPU usage".into(),
-            Self::Graphics => "Temperature, VRAM, fan and clock speed".into(),
+            Self::Graphics => "Temperature, VRAM and fan".into(),
             Self::Network => "Download and upload speeds".into(),
             Self::Disk => "Disk reads and writes".into(),
-            Self::Cores => "Load on each logical processor".into(),
-            Self::Drives => "Available space on fixed drives".into(),
+            Self::Cores => "Per-thread CPU usage".into(),
+            Self::Drives => "Free space on fixed drives".into(),
             Self::TopApps => "Rank CPU, memory and GPU".into(),
             Self::Frequent => "Visits and active time".into(),
-            Self::Music => "Control the Hardware Bar player".into(),
+            Self::Music => "Choose a player or local music".into(),
             Self::Capture => "Screenshot, GIF or MP4 video".into(),
             Self::Notifications => "Choose which apps to show".into(),
+            Self::Clipboard => "Recent text and pictures".into(),
         }
     }
     pub fn minimum(self) -> (i32, i32) {
@@ -150,6 +188,7 @@ impl Widget {
             Self::Music => (370, 150),
             Self::Capture => (310, 86),
             Self::Notifications => (338, 203),
+            Self::Clipboard => (346, 222),
         }
     }
     pub fn home(self, area: Bounds, origin: Bounds, scale: f32) -> Bounds {
@@ -220,6 +259,12 @@ impl Widget {
                 px(412).min(width),
                 px(270),
             ],
+            Self::Clipboard => [
+                if narrow { x } else { mx + meters + gap },
+                my + 3 * step + (if narrow { 4 } else { 1 }) * (px(270) + gap),
+                px(440).min(width),
+                px(354),
+            ],
             Self::TopApps => [
                 mx,
                 my + 3 * step + if narrow { 2 * (px(270) + gap) } else { 0 },
@@ -245,6 +290,14 @@ impl Widget {
 }
 
 impl Library {
+    pub fn set_visible(&mut self, id: Widget, visible: bool) {
+        if let Some(p) = self.widget_mut(id) {
+            p.hidden = !visible;
+            if visible {
+                self.pinned = true;
+            }
+        }
+    }
     pub fn widget(&self, id: Widget) -> Option<&Placement> {
         match id {
             Widget::Group(i) => self.groups.get(i).map(|g| &g.widget),
@@ -253,6 +306,7 @@ impl Library {
             Widget::Music => Some(&self.extra.music),
             Widget::Capture => Some(&self.extra.capture),
             Widget::Notifications => Some(&self.extra.notifications),
+            Widget::Clipboard => Some(&self.extra.clipboard),
             _ => self.devices.get(id.slot()?),
         }
     }
@@ -264,6 +318,7 @@ impl Library {
             Widget::Music => Some(&mut self.extra.music),
             Widget::Capture => Some(&mut self.extra.capture),
             Widget::Notifications => Some(&mut self.extra.notifications),
+            Widget::Clipboard => Some(&mut self.extra.clipboard),
             _ => self.devices.get_mut(id.slot()?),
         }
     }
@@ -276,6 +331,7 @@ impl Library {
                 Widget::Music,
                 Widget::Capture,
                 Widget::Notifications,
+                Widget::Clipboard,
             ])
     }
     pub fn visible_widgets(&self) -> Vec<Widget> {
@@ -289,6 +345,7 @@ impl Library {
     pub fn reset_widgets(&mut self) {
         for g in &mut self.groups {
             g.widget.bounds = None;
+            g.widget.screen = None;
             g.widget.collapsed = false;
         }
         for p in self.devices.iter_mut().chain([
@@ -297,8 +354,10 @@ impl Library {
             &mut self.extra.music,
             &mut self.extra.capture,
             &mut self.extra.notifications,
+            &mut self.extra.clipboard,
         ]) {
             p.bounds = None;
+            p.screen = None;
             p.collapsed = false;
         }
     }
@@ -323,6 +382,7 @@ pub enum Part {
     Photo(crate::capture_link::Command),
     NoticeApps,
     ClearNotices,
+    Clip(crate::clips::Action),
     Resize,
     Body,
 }

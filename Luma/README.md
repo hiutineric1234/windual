@@ -1,6 +1,6 @@
 # Luma
 
-Luma is the Rust launcher and desktop widget host in [Windual](../README.md). Open **Luma.exe** to manage it, or select **Desktop widgets…** in Hardware Bar. **Windual.cmd** starts the widgets with the editor hidden.
+Luma is the Rust desktop component of [Windual](../README.md). Open **Windual.exe** or click its tray icon. Choose **Widgets** to manage the desktop, **Device** for activity and **Settings** for the toolbar, appearance and sign-in.
 
 ## Desktop widgets
 
@@ -8,36 +8,47 @@ Each panel sits on the Windows desktop behind application windows. The first gro
 
 | Action | How |
 | --- | --- |
-| Manage the panels | Hover a title and select **…**, or open **Widgets** in Luma |
-| Add a panel | Choose **+ Add** beside an item in **Widgets**. **Remove** hides it and keeps the saved data. |
+| Manage the panels | Hover a title and select **…**, or open **Widgets** in Windual |
+| Add a panel | Choose **+ Add** on the **Tools**, **Hardware** or **Groups** tab. **Remove** hides it and keeps the saved data. |
 | Move, resize or fold | Drag a title, drag the lower-right grip or double-click the title |
 | Prevent accidental moves | Choose **Lock layout**. Use **Unlock layout** to move panels again. |
-| Restore the default arrangement | Select **Reset positions** |
+| Restore the default arrangement | Select **Reset positions** and confirm |
 | Add or rearrange shortcuts | Use **+** on the group, drop files on it or drag an icon between groups |
 | Close the editor | Select **Done** or **×**. Visible desktop widgets keep running. |
-| Quit the app | Use **Widgets → Exit Luma** |
-| Change toolbar preferences | Select **Hardware Bar** at the bottom of **Widgets** |
+| Quit the app | Use **Settings → Exit Windual** to close the toolbar and desktop together |
+| Change toolbar preferences | Select **Settings → Toolbar settings** |
 
-Luma saves widget positions in physical screen coordinates, including negative positions on stacked displays. If Explorer restarts, Luma looks for the desktop view again. The launcher remains available if desktop attachment fails.
+Luma saves widget positions in physical screen coordinates, including negative positions on stacked displays. When a monitor goes away, Windual fits the widgets to an available display and keeps their saved locations for reconnection. It also accounts for different display scaling. If Explorer restarts, Windual looks for the desktop view again. The launcher remains available if desktop attachment fails.
 
-**Appearance → Glass** follows Windows accent and transparency preferences. **Solid** uses an opaque background. Neither changes your wallpaper. Turn on **Appearance → Start with Windows** to run the desktop widgets at sign-in. The default is off.
+**Settings → Glass** follows the Windows accent and transparency preferences. **Solid** uses an opaque background. Both choices apply to the toolbar and widgets and keep your wallpaper. **Settings → Start with Windows** restores both at sign-in. The default is off on new installations.
 
 ## Performance and activity
 
 Click **Performance** on the desktop or open **Device** in Luma.
 
 - **Overview** shows 60-second graphs for CPU, memory, the busiest GPU engine, network transfers and disk activity. Available desktop panels also include graphics temperature, dedicated memory, fan and clock readings, CPU threads and free drive space. A dash means a counter is unavailable or warming up.
-- **Top apps** lets you rank 3, 5 or 8 apps by CPU use, private working set or busiest GPU engine. The number beside an app is its process count. The bars are relative to the largest reading in the selected column. **Add to desktop** shows the same view on the desktop. The extra process counters run only while this view or its widget is visible.
-- **Most used** is optional. Choose **Start counting** to count foreground visits of at least two seconds while Luma is running. A minute without input pauses counting. The list can show today's visits or the last seven days, sorted by visits or active time. A row with an arrow brings its running window forward. **Pause counting** stops new observations. Select **Clear history** and confirm to remove the totals.
+- **Top apps** lets you rank 3, 5 or 8 apps by CPU use, private working set or busiest GPU engine. The Top apps list size of 3, 5 or 8 is shared with the toolbar. The number beside an app is its process count. The bars are relative to the largest reading in the selected column. **Add to desktop** shows the same view on the desktop. The desktop and toolbar share one process sampler while Top apps is open. The extra process counters stop when no Top apps view is visible. The Windual row includes the host, desktop and Capture.
+- **Most used** is optional. Choose **Start counting** to count foreground visits of at least two seconds while the desktop component is running. A minute without input pauses counting. The list can show today's visits or the last seven days, sorted by visits or active time. A row with an arrow brings its running window forward. **Pause counting** stops new observations. Select **Clear history** and confirm to remove the totals.
 
 ![Example of the Top apps view with synthetic data](../docs/top-apps.png)
+
+## Clipboard
+
+Choose **Widgets → Tools → Clipboard → + Add**, or right-click the toolbar Clipboard icon and choose **Show Clipboard on desktop**. Pinning alone never enables collection. Enable text or text and pictures in the widget. Future copies appear on both surfaces.
+
+![Sample Clipboard widget with text, a picture and masked text](../docs/clipboard.png)
+
+- Filter by **All**, **Text** or **Pictures**. Click an entry to put the original back on the Windows clipboard, then paste it in another app. Use the toolbar Clipboard panel to search visible text.
+- Select the gear for **Hide text**, **Keep pictures** or **Turn off history**. Disabling pictures removes saved pictures. Hiding the widget leaves history running. Clearing the history does not empty the Windows clipboard.
+- Windual keeps at most 20 entries and 48 MiB of retained data in memory. It skips oversized entries. History clears on Windows lock, when disabled or when the host exits. The desktop receives previews and item IDs. Hidden text stays out of the previews and search.
+- Windual skips copies it can identify as coming from Bitwarden Desktop and honors [Windows clipboard exclusion flags](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats). It masks likely passwords and codes as `*** ***`. An extension may look like a regular browser copy. Detection can miss secrets. Use **Hide text** to mask every text preview, or turn history off to stop collection. [Bitwarden autofill](https://bitwarden.com/help/keyboard-shortcuts/) can fill credentials without manually copying a password.
 
 ## Notifications
 
 In **Widgets → Tools**, choose **+ Add** beside **Notifications**. Click **Apps** in the desktop widget. You can also open **Apps** from its card in Widgets.
 
 1. Choose **Allow access** if prompted. Windows may require you to enable notification access in Settings.
-2. Search for an app and turn it on. Use **Selected only** to review the list. Windual Capture and Hardware Bar timer alerts have separate switches and work locally.
+2. Search for an app and turn it on. Use **Selected only** to review the list. Windual Capture and Windual timer alerts have separate switches and work locally.
 3. Leave **Text previews** off to see only Windows app names and times. Enable previews to include available message text on your desktop.
 4. Scroll the widget to see older alerts. **Clear** hides the current items in Luma for this session and leaves the original Windows notifications in place.
 
@@ -90,7 +101,7 @@ Use **+ Add → Script** for a trusted local script. Luma asks before running a 
 
 ## Files and builds
 
-Luma saves shortcuts, groups, favorites and layout in `%LOCALAPPDATA%\Luma\library.json`. The optional `library.activity.json` contains daily totals by app name. Its records contain no document titles, browsing history or typed text. Exit Luma before restoring a backup. Turn off automatic startup before moving the executable.
+Luma saves shortcuts, groups, favorites and layout in `%LOCALAPPDATA%\Luma\library.json`. The optional `library.activity.json` contains daily totals by app name. Its records contain no document titles, browsing history or typed text. Choose **Settings → Exit Windual** before restoring a backup. Turn off automatic startup before moving the executable.
 
 Use **Build.cmd test** to run tests, **Build.cmd build-only** to compile while Luma stays open, or **Build.cmd** with Luma closed to update this folder. PowerShell users can also use `Build.ps1 -Test` or `Build.ps1 -BuildOnly` where scripts are permitted.
 

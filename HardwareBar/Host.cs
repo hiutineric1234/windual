@@ -84,7 +84,7 @@ namespace HardwareBar
                 a[a.Length-1-i]=new KeyInput{Type=1,Key=(ushort)keys[i],Flags=extended|2u};
             }
             if(SendInput((uint)a.Length,a,40)!=a.Length)
-                MessageBox.Show("Windows could not open this shortcut.","Hardware Bar");
+                MessageBox.Show("Windows could not open this shortcut.","Windual");
         }
         public static void Run(string target)
         {
@@ -97,7 +97,7 @@ namespace HardwareBar
                 }
                 using(Process.Start(action)) {}
             }
-            catch(Exception ex) { MessageBox.Show(ex.Message,"Hardware Bar"); }
+            catch(Exception ex) { MessageBox.Show(ex.Message,"Windual"); }
         }
     }
 }

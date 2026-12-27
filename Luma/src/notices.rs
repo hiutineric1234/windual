@@ -295,7 +295,7 @@ impl Center {
         if self.sources.is_empty() {
             self.sources = vec![
                 Source::new(CAPTURE, "Windual Capture"),
-                Source::new(TIMER, "Hardware Bar timer"),
+                Source::new(TIMER, "Windual timer"),
             ];
             for s in settings.selected.clone() {
                 add(&mut self.sources, s)

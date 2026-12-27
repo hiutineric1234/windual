@@ -1,6 +1,6 @@
 # Hardware Bar
 
-Hardware Bar is the toolbar in [Windual](../README.md). Run **Windual.cmd** from the parent folder to start it with [Luma](../Luma/README.md). The **Desktop widgets…** menu opens Luma's editor.
+Hardware Bar provides the toolbar and Windows host in [Windual](../README.md). Open **Windual.exe** in the parent folder to use the toolbar and [desktop widgets](../Luma/README.md) together. Click the tray icon to open Windual, or right-click it for the toolbar menu.
 
 Click the **sliders** near the clock for settings. You can also right-click an empty part of the toolbar or its tray icon. The first three menu entries match the three sections of the bar.
 
@@ -12,9 +12,9 @@ Click the **sliders** near the clock for settings. You can also right-click an e
 
 ## Hardware
 
-Click a reading for its 60-second graph. **RAM** shows memory use across the whole PC. To check the toolbar itself, find **HardwareBar.exe** in Task Manager and look at its working set. The bar tracks CPU and memory use, GPU load, video memory, GPU temperature, fan speed, network traffic and disk activity. A dash means a reading is unavailable or still loading. Choose which readings appear under **Hardware**. **Hardware → Refresh interval** controls how often they update.
+Click a reading for its 60-second graph. **RAM** shows memory use across the whole PC. To check the toolbar itself, find **Windual.exe** in Task Manager and look at its working set. The bar tracks CPU and memory use, GPU load, video memory, GPU temperature, fan speed, network traffic and disk activity. A dash means a reading is unavailable or still loading. Choose which readings appear under **Hardware**. **Hardware → Refresh interval** controls how often they update.
 
-Click CPU, RAM or GPU and select **Top apps** to compare 3, 5 or 8 applications. The panel groups processes by app name. Choose CPU, private memory or GPU usage. Hover over a row to see all three metrics. Back closes the extra counters. **Most used apps** opens Luma's optional local visit history.
+Click CPU, RAM or GPU and select **Top apps** to compare 3, 5 or 8 applications. The list size also applies to the desktop. Right-click a reading to pin its matching widget. The panel groups processes by app name. It reuses the desktop's live rankings and falls back to its own counters if the desktop becomes unavailable. The Windual row adds up the private working sets of the toolbar, desktop and Capture. Choose CPU, private memory or GPU usage. Hover over a row to see all three metrics. Back closes the extra counters. **Most used apps** opens Luma's optional local visit history.
 
 GPU readings depend on the driver. Load represents the busiest engine on the selected GPU. Hardware Bar does not collect CPU temperature.
 
@@ -23,7 +23,7 @@ GPU readings depend on the driver. Load represents the busiest engine on the sel
 Use **+** beside the camera. Select a tool to add it, then click its icon to open it. Select **Added** to remove it. The tool stays removed when you restart. Adding Clipboard never starts clipboard collection.
 
 - **Screenshot** opens the [Windual capture bar](#capture-and-print-screen). Right-click the camera for individual modes, the open preview, the keyboard shortcut and alternate capture tools.
-- **Clipboard history** is off until you enable it. It remembers up to 20 new text copies in memory. Type to filter, click an entry to copy, and paste with Ctrl + V. The × removes an entry. The list clears on lock, exit or disabling history. Windows clipboard history is independent. Sensitive text may appear if the copying app does not mark it for exclusion.
+- **Clipboard history** starts off. Enable text or text and pictures in either the toolbar or the [Clipboard widget](../Luma/README.md#clipboard). They share a single list of up to 20 new copies in memory, with a 48 MiB data limit. Type to search visible text, click an entry to copy, then paste with Ctrl + V. The × removes an entry. **Hide text** masks all text previews. The list clears on lock, exit or disabling history. Windows clipboard history is independent. Password detection can miss unmarked browser copies.
 - **Find an app** searches app and file shortcuts, including the Start menu and desktop. Enter launches the first result.
 - To pin your own shortcut, use **+ → App, file, folder or website**. You can also drag files or folders onto the bar. Right-click a shortcut to edit, move or unpin it. Unpinning leaves the original file intact.
 - **Position shortcut** moves an icon to a different spot. Pick **Shortcuts** to return it beside the camera. It appears in only one place. Extra icons go into **…** when space runs out.
@@ -39,7 +39,7 @@ To open the same selector from another app, right-click the camera and choose **
 
 Select an area on either monitor. MP4 and GIF wait for **Record**. For MP4, select **Silent**, **System audio**, **Microphone** or **Both**. Click **Stop** to preview. Choose **Save as** to keep a video before you replace the preview. Pin **Luma → Widgets → Tools → Capture → + Add** to preview the result. The [Capture guide](../Capture/README.md) covers editing, stickers and recording limits.
 
-Use `HardwareBar.exe --capture` or `HardwareBar.exe --gif` for Windows shortcuts. Both commands work with a running toolbar or start it as needed. `HardwareBar.exe --video` launches the Rust selector directly.
+Use `Windual.exe --capture` or `Windual.exe --gif` for Windows shortcuts. Both commands work with a running toolbar or start it as needed. `Windual.exe --video` launches the Rust selector directly.
 
 **Shortcuts → Screenshot tool** or **right-click camera → Default camera action** lets you choose Windual, PicPick or Windows Snipping Tool. PicPick uses its own Region shortcut under **Options → Hotkeys**. Choose a Print Screen combination. If PicPick is closed, the first capture can take a few seconds.
 
@@ -114,7 +114,7 @@ Click the pin next to **×** to keep a panel open. Drag its title to move it on 
 - **Appearance & effects → Style → Windows glass** follows the Windows accent color and transparency preference, matching [Luma](../Luma/README.md). **Glass tint** adjusts the bar background while keeping the controls legible. Windows with transparency disabled use an opaque background.
 - **Custom** restores your saved background, accent and toolbar opacity. Either style lets you change icon size and corners. **Size** changes the entire toolbar. **Top bar alignment** moves the groups to the left, right or across the width.
 - **Motion & sound** under **Appearance & effects** offers **Off**, **Fade** and **Full**. Preview, adjust or mute interface taps here. Timer volume is independent.
-- **Start with Windows** manages the current user’s Startup shortcut. Keep the executable in place while enabled. Click the tray icon to hide or show the bar. Launching HardwareBar.exe a second time shows the existing bar.
+- **Start with Windows** restores the toolbar and widgets together through one shortcut in the current user's Startup folder. The same switch is available in Windual's **Settings**. Right-click the tray icon and select **Hide toolbar** or **Show toolbar** to change the bar alone. **Exit Windual** closes both components.
 - Preferences and shortcuts live in `%LOCALAPPDATA%\HardwareBar`. **Reset layout** keeps saved shortcuts and the startup setting.
 
 ### Interface sounds
@@ -129,8 +129,8 @@ These taps were trimmed, pitch-adjusted and layered from an original Sound recor
 
 ## Build and test
 
-Use **Build.cmd** inside this folder with Hardware Bar closed, or build the [full suite](../README.md#build-and-run). The C# build uses the Windows 11 x64 .NET Framework compiler, Windows media sessions and WPF for local playback. The WAVs and icon are embedded in HardwareBar.exe.
+Use the [root build](../README.md#build-and-run) to create **Windual.exe**. For standalone toolbar development, **Build.cmd** in this folder creates **HardwareBar.exe**. If a full build is present, older shortcuts to HardwareBar.exe forward to Windual. The C# build uses the Windows 11 x64 .NET Framework compiler, Windows media sessions and WPF for local playback. The WAVs and icon are embedded in the host executable.
 
 **Build.cmd test** runs counter and rendering tests, including capture, GIF, grouping and layout checks. These use local hardware counters, network and audio devices. Results and example renders go to `%TEMP%\Windual\HardwareBar-Checks`.
 
-For the extended live desktop tests, exit Hardware Bar first and use `./Build.ps1 -Test` in PowerShell if script execution is enabled. These checks briefly reserve the top and side edges and release the space on exit. They leave device settings alone.
+For the extended live desktop tests, exit Windual first and use `./Build.ps1 -Test` in PowerShell if script execution is enabled. These checks briefly reserve the top and side edges and release the space on exit. They leave device settings alone.

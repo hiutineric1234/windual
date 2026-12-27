@@ -33,6 +33,11 @@ internal static class ActivityTests
         AppSampler.AddEngine(chrome,"Copy",10);
         Check(groups.Count==1 && chrome.Count==2 && chrome.Cpu==11 && chrome.Memory==3072 && chrome.Gpu==25,
             "Top apps groups executable instances and combines shares per GPU engine");
+        AppSampler.Merge(groups,"Luma",1,1024);
+        AppSampler.Merge(groups,"Windual",2,2048);
+        var combined=AppSampler.Merge(groups,"WindualCapture",3,3072);
+        Check(groups.Count==2 && combined.Caption=="Windual" && combined.Count==3 &&
+            combined.Cpu==6 && combined.Memory==6144,"Top apps reports combined Windual usage");
         var reader=new AppSampler();
         var initial=reader.Read(null);
         Thread.Sleep(280);

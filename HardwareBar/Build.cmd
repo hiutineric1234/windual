@@ -12,8 +12,10 @@ set opts=%opts% /r:"%fw%\System.Runtime.dll" /r:"%fw%\System.Runtime.InteropServ
 set opts=%opts% /r:"%meta%\Windows.Foundation.winmd" /r:"%meta%\Windows.Media.winmd" /r:"%meta%\Windows.Storage.winmd" /r:"%fw%\WPF\WindowsBase.dll" /r:"%fw%\WPF\PresentationCore.dll"
 set opts=%opts% /resource:Sounds\Glass.wav,HardwareBar.Glass.wav /resource:Sounds\Wood.wav,HardwareBar.Wood.wav /resource:Sounds\Open.wav,HardwareBar.Open.wav /resource:Sounds\Back.wav,HardwareBar.Back.wav /resource:Sounds\Pin.wav,HardwareBar.Pin.wav
 if /i "%~1"=="test" goto test
-"%fw%\csc.exe" %opts% /target:winexe /out:HardwareBar.exe *.cs || goto failed
-echo Built "%CD%\HardwareBar.exe"
+set "target=%CD%\HardwareBar.exe"
+if /i "%~1"=="suite" set "target=%~dp0..\Windual.exe"
+"%fw%\csc.exe" %opts% /target:winexe /out:"%target%" *.cs || goto failed
+echo Built "%target%"
 goto done
 :test
 set "out=%TEMP%\Windual\HardwareBar-Checks"

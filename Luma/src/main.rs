@@ -1,13 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod app_feed;
 #[allow(dead_code)]
 #[path = "../../Capture/src/link.rs"]
 mod capture_link;
+mod clips;
+mod displays;
 mod frequent;
 mod library;
 mod notices;
 mod paint;
 mod sensors;
 mod state;
+mod suite;
 mod top_apps;
 mod usage;
 mod view;
@@ -106,7 +110,7 @@ fn main() {
             let _ = MessageBoxW(
                 None,
                 PCWSTR(library::wide(&e.to_string()).as_ptr()),
-                w!("Luma"),
+                w!("Windual"),
                 MB_OK | MB_ICONERROR,
             );
         }

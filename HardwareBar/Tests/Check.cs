@@ -229,14 +229,17 @@ internal static class Check
                     "No plays for visual mode or volume zero");
             }
         }
+        SuiteTests.Run();
+        ClipTests.Run();
+        ClipTransferTests.Run();
         using(var clips=new ClipHistory())
         {
             Assert(!clips.Enabled,"Clipboard listener defaults off");
             for(int i=0;i<25;i++)clips.Remember("Example "+i);
             clips.Remember("Example 10");clips.Remember(" ");clips.Remember(new string('x',16385));
-            Assert(clips.Entries.Count==20 && clips.Entries[0]=="Example 10" &&
-                !clips.Entries.Contains("Example 1"),"Recent text size, deduplication and order");
-            clips.Forget("Example 10");Assert(clips.Entries.Count==19,"Remove a history entry");
+            Assert(clips.Entries.Count==20 && clips.Entries[0].Text=="Example 10" &&
+                !clips.Entries.Any(e=>e.Text=="Example 1"),"Recent text size, deduplication and order");
+            clips.Forget(clips.Entries[0].Id);Assert(clips.Entries.Count==19,"Remove a history entry");
             clips.Clear();Assert(clips.Entries.Count==0,"Clear clipboard history");
         }
         double seconds=0;
@@ -680,6 +683,34 @@ namespace HardwareBar
             var a1=new PanelAnchor(new Rectangle(area.X,area.Y,82,area.Height),
                 new Rectangle(area.X,area.Y+area.Height/2,82,40),BarEdge.Left,area,1);
             var tools=new List<Shortcut>();
+            using(var clips=new ClipHistory(new TestClipPort()))
+            using(var context=new BarTools(new Settings(),null,clips))
+            {
+                clips.Configure(true,false);
+                if(!clips.Enable(true))throw new Exception("No synthetic clipboard");
+                clips.Remember("Compare the two monitor layouts");
+                using(var b=new Bitmap(400,170)){
+                    using(var painter=Graphics.FromImage(b)){
+                        painter.Clear(Color.MidnightBlue);
+                        painter.FillEllipse(Brushes.MediumSlateBlue,140,10,150,150);
+                    }
+                    clips.Remember(new ClipEntry(ClipPicture.FromImage(b)));
+                }
+                clips.Remember("424242");
+                using(var popup=new Flyout(a1,Item.Clips,()=>d,true,tools,IntPtr.Zero,context))
+                {
+                    popup.Picture(Path.Combine(output,"ClipsActive"));
+                    popup.search.Text="424242";
+                    if(!popup.search.UseSystemPasswordChar)throw new Exception("Mask private searches");
+                    popup.search.Clear();
+                    clips.Configure(true,true);
+                    if(!popup.search.ReadOnly)throw new Exception("Search disabled while text is hidden");
+                    popup.Picture(Path.Combine(output,"ClipsPrivate"));
+                    if(popup.ConfirmClip(3) || !popup.ConfirmClip(3))throw new Exception("Confirm destructive clipboard changes");
+                    clips.Suspend(true);
+                    if(clips.Entries.Count!=0 || popup.search.Text.Length>0)throw new Exception("Purge clipboard panel on lock");
+                }
+            }
             using(var menu=new Flyout(a1,Item.AddShortcut,()=>d,true,tools,IntPtr.Zero))
             {
                 menu.SelectTool=i=>{if(tools.RemoveAll(s=>s.Tool==i)==0)tools.Add(new Shortcut(i));};

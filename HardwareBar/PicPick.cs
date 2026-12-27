@@ -81,7 +81,7 @@ namespace HardwareBar
                 Host.SendChord(keys);
                 if(finished!=null)await Task.Delay(150);
             }
-            catch(Exception ex) { MessageBox.Show(ex.Message,"Hardware Bar · PicPick"); }
+            catch(Exception ex) { MessageBox.Show(ex.Message,"Windual · PicPick"); }
             finally { pending=false; if(finished!=null)finished(); }
         }
     }

@@ -11,7 +11,13 @@ use windows::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        System::LibraryLoader::GetModuleHandleW,
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            RemoteDesktop::{
+                WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+                NOTIFY_FOR_THIS_SESSION,
+            },
+        },
         UI::{
             Controls::{SetWindowTheme, EM_SETLIMITTEXT, EM_SETSEL, WM_MOUSELEAVE},
             HiDpi::*,
@@ -423,6 +429,7 @@ unsafe fn send(hwnd: HWND, action: Hit) {
                 | Hit::LockWidgets
                 | Hit::ResetWidgets
                 | Hit::SelectWidget(_)
+                | Hit::SetWidget(_, _)
                 | Hit::AppRows(_)
                 | Hit::AppOrder(_)
                 | Hit::TrackUsage
@@ -442,7 +449,9 @@ unsafe fn send(hwnd: HWND, action: Hit) {
             w.sync_desktop();
             if matches!(
                 action,
-                Hit::Pin | Hit::SelectWidget(crate::widgets::Widget::Capture)
+                Hit::Pin
+                    | Hit::SelectWidget(crate::widgets::Widget::Capture)
+                    | Hit::SetWidget(crate::widgets::Widget::Capture, _)
             ) {
                 if !w.s.book.pinned || w.s.book.extra.capture.hidden {
                     w.s.preview = None;
@@ -451,7 +460,13 @@ unsafe fn send(hwnd: HWND, action: Hit) {
                 }
             }
         }
-        if w.s.focus.is_none() && IsWindowVisible(hwnd).as_bool() {
+        if matches!(action, Hit::Glass(_) | Hit::AppRows(_)) {
+            let _ = crate::suite::tell_host(hwnd, crate::suite::encode(&w.s.book));
+        }
+        if !matches!(action, Hit::SetWidget(_, _))
+            && w.s.focus.is_none()
+            && IsWindowVisible(hwnd).as_bool()
+        {
             let _ = SetFocus(Some(hwnd));
         }
         w.s.hover = None;
@@ -462,7 +477,13 @@ unsafe fn send(hwnd: HWND, action: Hit) {
     match request {
         Request::Quit => {
             if action == Hit::Exit {
-                let _ = DestroyWindow(hwnd);
+                if crate::suite::host().is_none()
+                    || crate::suite::tell_host(hwnd, crate::suite::EXIT)
+                {
+                    let _ = DestroyWindow(hwnd);
+                } else {
+                    access(|w| w.s.notice("The toolbar is busy. Try Exit again."));
+                }
             } else {
                 let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
@@ -489,6 +510,19 @@ unsafe fn send(hwnd: HWND, action: Hit) {
                 if !IsWindowVisible(hwnd).as_bool() {
                     let _ = PostMessageW(Some(hwnd), WM_WAKE, WPARAM(0), LPARAM(0));
                 }
+                redraw(hwnd);
+            }
+        }
+        Request::OpenTool(id) => {
+            use crate::widgets::Widget;
+            let result = match id {
+                Widget::Capture => shell::capture(crate::capture_link::Command::Video, 0),
+                Widget::Music => shell::open_bar("--music"),
+                Widget::Clipboard => shell::open_bar("--clipboard"),
+                _ => return,
+            };
+            if let Err(message) = result {
+                access(|w| w.s.notice(&message));
                 redraw(hwnd);
             }
         }
@@ -713,14 +747,96 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             access(|w| w.paint(HDC(wp.0 as _)));
             return zero;
         }
+        crate::suite::TO_DESKTOP => {
+            use crate::{suite, widgets::Widget};
+            let command = lp.0;
+            if wp.0 == 0 || !suite::peer(HWND(wp.0 as _)) {
+                return zero;
+            }
+            if matches!(command, crate::app_feed::START | crate::app_feed::STOP) {
+                let subscriber = crate::app_feed::Subscriber::subscribe(hwnd, HWND(wp.0 as _));
+                if let Some(client) = subscriber {
+                    access(|w| {
+                        w.s.live.toolbar = (command == crate::app_feed::START).then_some(client)
+                    });
+                    return LRESULT(1);
+                }
+                return zero;
+            }
+            if command == suite::QUERY {
+                return LRESULT(access(|w| suite::visible(&w.s.book)).unwrap_or(0));
+            }
+            if command == suite::EXIT {
+                if access(|w| w.s.panel == Panel::None) != Some(true) {
+                    return LRESULT(2);
+                }
+                return LRESULT(DestroyWindow(hwnd).is_ok() as isize);
+            }
+            if let Some((glass, rows)) = suite::decode(command) {
+                let accepted = access(|w| {
+                    let old = (w.s.book.glass, w.s.book.extra.rows);
+                    if old == (glass, rows) {
+                        return true;
+                    }
+                    w.s.book.glass = glass;
+                    w.s.book.extra.rows = rows;
+                    if w.s.book.save(&w.s.target).is_err() {
+                        (w.s.book.glass, w.s.book.extra.rows) = old;
+                        w.s.notice("Could not save shared appearance and app settings.");
+                        return false;
+                    }
+                    if old.0 != glass {
+                        shell::theme(hwnd, &mut w.s);
+                        w.sync_desktop();
+                    } else {
+                        w.desktop.redraw_one(Widget::TopApps, &mut w.canvas, &w.s);
+                    }
+                    true
+                })
+                .unwrap_or(false);
+                redraw(hwnd);
+                return LRESULT(accepted as isize);
+            }
+            if let Some((id, show)) = suite::widget_command(command) {
+                send(hwnd, Hit::SetWidget(id, show));
+                return LRESULT(
+                    access(|w| {
+                        let set = w.s.book.widget(id).is_some_and(|p| p.hidden != show);
+                        (set && (!show || w.s.book.pinned)) as isize
+                    })
+                    .unwrap_or(0),
+                );
+            }
+            return zero;
+        }
         WM_COPYDATA => {
             use crate::{capture_link as link, widgets::Widget};
             use windows::Win32::System::DataExchange::COPYDATASTRUCT;
-            if lp.0 == 0 || link::peer(link::APP, link::CAPTURE) != Some(HWND(wp.0 as _)) {
+            if lp.0 == 0 {
                 return zero;
             }
             let info = &*(lp.0 as *const COPYDATASTRUCT);
-            if info.dwData != link::TAG
+            if info.dwData == crate::clips::TAG {
+                if info.lpData.is_null() || info.cbData as usize > crate::clips::MAX_LEN {
+                    return zero;
+                }
+                let bytes =
+                    std::slice::from_raw_parts(info.lpData.cast::<u8>(), info.cbData as usize);
+                return LRESULT(
+                    access(|w| {
+                        if !crate::clips::Board::wanted(&w.s)
+                            || !w.s.clips.receive(HWND(wp.0 as _), bytes)
+                        {
+                            return 0;
+                        }
+                        w.desktop.redraw_one(Widget::Clipboard, &mut w.canvas, &w.s);
+                        1
+                    })
+                    .unwrap_or(0),
+                );
+            }
+            if link::peer(link::APP, link::CAPTURE) != Some(HWND(wp.0 as _))
+                || info.dwData != link::TAG
                 || info.lpData.is_null()
                 || info.cbData as usize > link::MAX_LEN
             {
@@ -786,10 +902,45 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             });
             return zero;
         }
+        WM_WTSSESSION_CHANGE => {
+            let event = wp.0 as u32;
+            if matches!(
+                event,
+                WTS_SESSION_LOCK
+                    | WTS_CONSOLE_DISCONNECT
+                    | WTS_REMOTE_DISCONNECT
+                    | WTS_SESSION_LOGOFF
+                    | WTS_SESSION_UNLOCK
+                    | WTS_CONSOLE_CONNECT
+                    | WTS_REMOTE_CONNECT
+            ) {
+                access(|w| {
+                    w.s.session_locked = matches!(
+                        event,
+                        WTS_SESSION_LOCK
+                            | WTS_CONSOLE_DISCONNECT
+                            | WTS_REMOTE_DISCONNECT
+                            | WTS_SESSION_LOGOFF
+                    );
+                    // Drop the preview immediately, even if the bar is busy.
+                    // Unlock creates a fresh subscription with a new challenge.
+                    w.s.clips = Default::default();
+                    w.desktop
+                        .redraw_one(crate::widgets::Widget::Clipboard, &mut w.canvas, &w.s);
+                });
+            }
+            return zero;
+        }
         WM_TIMER if wp.0 == TICK => {
             let visible =
                 !IsIconic(hwnd).as_bool() && IsWindowVisible(hwnd).as_bool() && is_uncovered(hwnd);
             access(|w| {
+                if w.s.reset_until.is_some_and(|t| t <= Instant::now()) {
+                    w.s.reset_until = None;
+                    if visible {
+                        redraw(hwnd);
+                    }
+                }
                 if w.s.book.extra.tracking {
                     w.s.frequency.poll();
                 }
@@ -812,6 +963,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     w.desktop
                         .redraw_one(crate::widgets::Widget::Capture, &mut w.canvas, &w.s);
                 }
+                let wanted = crate::clips::Board::wanted(&w.s);
+                if w.s.clips.tick(hwnd, wanted) {
+                    w.desktop
+                        .redraw_one(crate::widgets::Widget::Clipboard, &mut w.canvas, &w.s);
+                }
                 let notices = crate::widgets::Widget::Notifications;
                 let on_screen = w.desktop.shown(&w.s, notices);
                 let updated = w.s.notices.tick(&w.s.book.extra.sources, on_screen);
@@ -831,7 +987,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         Page::Home | Page::Monitor | Page::TopApps | Page::Frequent
                     )
                     && w.s.query().is_empty();
-                if meters || graphs {
+                if meters || graphs || w.s.live.toolbar.is_some_and(|client| client.current()) {
                     let demand = (graphs && w.s.page == Page::TopApps)
                         || w.desktop.shown(&w.s, crate::widgets::Widget::TopApps);
                     w.s.live.poll(demand);
@@ -914,9 +1070,18 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_SIZE => {
             redraw(hwnd);
         }
+        WM_ACTIVATE if wp.0 & 0xffff != 0 => {
+            access(|w| {
+                if w.s.page == Page::Appearance {
+                    w.s.startup = crate::startup::enabled();
+                    redraw(hwnd);
+                }
+            });
+        }
         WM_CLOSE => {
             if IsWindowVisible(hwnd).as_bool()
-                && access(|w| w.desktop.active() && w.s.desktop_ok) == Some(true)
+                && (access(|w| w.desktop.active() && w.s.desktop_ok) == Some(true)
+                    || crate::suite::host().is_some())
             {
                 access(|w| {
                     w.s.dismiss();
@@ -935,6 +1100,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             return zero;
         }
         WM_DESTROY => {
+            let _ = WTSUnRegisterSessionNotification(hwnd);
             access(|w| w.s.frequency.save());
             access(|w| w.desktop.close());
             let _ = KillTimer(Some(hwnd), TICK);
@@ -1097,10 +1263,52 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     }
     DefWindowProcW(hwnd, msg, wp, lp)
 }
+// Serialize discovery and window creation. Two sign-in launches can otherwise
+// both pass FindWindow while the installed-app catalog is still being loaded.
+struct LaunchGuard(HANDLE);
+impl LaunchGuard {
+    fn lock() -> std::result::Result<Self, Box<dyn std::error::Error>> {
+        use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
+        unsafe {
+            let name = if cfg!(debug_assertions) {
+                w!("Local\\Windual_Desktop_Load_Debug")
+            } else {
+                w!("Local\\Windual_Desktop_Load")
+            };
+            let handle = CreateMutexW(None, false, name)?;
+            if matches!(
+                WaitForSingleObject(handle, 10000),
+                WAIT_OBJECT_0 | WAIT_ABANDONED
+            ) {
+                Ok(Self(handle))
+            } else {
+                let _ = CloseHandle(handle);
+                Err("The desktop is still opening. Try again in a moment.".into())
+            }
+        }
+    }
+}
+impl Drop for LaunchGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::System::Threading::ReleaseMutex(self.0);
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
 pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let launching = LaunchGuard::lock()?;
         let intent = std::env::args().nth(1);
+        // Directly opening an old launcher shortcut restores the suite too.
+        if !cfg!(debug_assertions)
+            && matches!(intent.as_deref(), None | Some("--startup") | Some("--show"))
+            && crate::suite::host().is_none()
+        {
+            let _ = shell::open_bar("--host-only");
+        }
         if let Ok(existing) = FindWindowW(CLASS, PCWSTR::null()) {
             if !matches!(intent.as_deref(), Some("--startup") | Some("--desktop")) {
                 let mut pid = 0;
@@ -1151,7 +1359,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let hwnd = CreateWindowExW(
             WS_EX_APPWINDOW,
             CLASS,
-            w!("Luma"),
+            w!("Windual"),
             WS_POPUP
                 | WS_THICKFRAME
                 | WS_MINIMIZEBOX
@@ -1172,6 +1380,8 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             window.persist_rect();
         }
         WINDOW.with(|slot| *slot.borrow_mut() = Some(window));
+        drop(launching);
+        let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
         DragAcceptFiles(hwnd, true);
         let mounted = access(|w| {
             w.sync_desktop();
@@ -1193,7 +1403,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         if intent.as_deref() == Some("--widgets") {
             send(hwnd, Hit::Go(Page::Desktop));
         }
-        if !mounted || !quiet {
+        if !quiet || (!mounted && crate::suite::host_path().is_none()) {
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetWindowPos(
                 hwnd,

@@ -1,6 +1,6 @@
 # Windual Capture
 
-Open the toolbar camera or run `Capture\WindualCapture.exe`. The bar appears on each display and starts with **Record video** selected. Use **Screenshot** for a still or **Record GIF** for an animation. Drag a rectangle on one display or click **Full screen** on that display. Press **Space** to move the controls out of the way. **Esc** or right-click cancels the selection.
+Open the toolbar camera, choose a mode in the desktop **Capture** widget, or run `Capture\WindualCapture.exe` directly. Right-click the camera to show or remove the widget. Capture opens on demand. Closing the Windual manager leaves the current preview available. The selector appears on each display. The default mode is **Record video**. Use **Screenshot** for a still or **Record GIF** for an animation. Drag a rectangle on one display or click **Full screen** on that display. Press **Space** to move the controls out of the way. **Esc** or right-click cancels the selection.
 
 ![Capture bar on a sample chart with Record video, Screenshot and Record GIF](../docs/capture-modes.png)
 
@@ -25,7 +25,7 @@ The widget holds one preview. Completing a new capture or choosing **Clear** dis
 
 ![MP4 preview in the desktop widget](../docs/video-widget.png)
 
-Video is streamed to `%TEMP%\Windual\Video cache` to keep memory use low. Exiting Capture releases an unsaved recording. If a player keeps the file locked or Capture exits unexpectedly, the next recording retries cleanup.
+Use **Save as** before closing Capture to keep a recording. Video is streamed to `%TEMP%\Windual\Video cache` to keep memory use low. Exiting Capture releases an unsaved recording. If a player keeps the file locked or Capture exits unexpectedly, the next recording retries cleanup.
 
 If you press **Esc** in the recorder, close its controls, lock Windows or change displays during a live video, Capture finishes the recorded portion as a temporary preview. Leave at least 256 MB free before starting. Capture checks remaining space during recording and stops at low space or 24 hours. Video uses Windows Media Foundation for H.264 and optional AAC. Windows N editions may need the Media Feature Pack. Actual frame rate depends on the area, encoder and system load. For choppy video, try 1080p or a lower frame rate. Some protected content may be blank.
 

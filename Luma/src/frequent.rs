@@ -93,6 +93,7 @@ fn foreground() -> Option<(String, HWND, u32)> {
             || matches!(
                 name.as_str(),
                 "hardwarebar"
+                    | "windual"
                     | "luma"
                     | "windualcapture"
                     | "lockapp"

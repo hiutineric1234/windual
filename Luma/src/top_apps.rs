@@ -15,7 +15,7 @@ pub fn caption(name: &str) -> String {
         "msedge" => "Edge".into(),
         "firefox" => "Firefox".into(),
         "explorer" => "File Explorer".into(),
-        "hardwarebar" => "Hardware Bar".into(),
+        "hardwarebar" | "windual" | "luma" | "windualcapture" => "Windual".into(),
         "dwm" => "Desktop Window Manager".into(),
         "svchost" => "Service Host".into(),
         "code" => "VS Code".into(),
@@ -168,7 +168,11 @@ fn group(
         if base.is_empty() {
             continue;
         }
-        let index = *by_name.entry(base.to_lowercase()).or_insert_with(|| {
+        let mut key = base.to_lowercase();
+        if matches!(key.as_str(), "hardwarebar" | "luma" | "windualcapture") {
+            key = "windual".into();
+        }
+        let index = *by_name.entry(key).or_insert_with(|| {
             rows.push(AppLoad {
                 name: caption(base),
                 count: 0,
@@ -250,6 +254,21 @@ fn grouped_counters_are_normalized_and_ranked() {
     assert_eq!(ranked(&rows, 1, 1)[0].name, "Paint");
     assert_eq!(ranked(&rows, 2, 1)[0].name, "Chrome");
 }
+#[test]
+fn windual_components_share_a_usage_row() {
+    let ids: HashMap<String, u32> = HashMap::from([
+        ("Luma:34".into(), 34),
+        ("Windual:57".into(), 57),
+        ("WindualCapture#1".into(), 91),
+    ]);
+    let values = ids.keys().map(|name| (name.clone(), 2.)).collect();
+    let rows = group(&ids, &ids, &values, &values, &[], 2);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "Windual");
+    assert_eq!(rows[0].count, 3);
+    assert_eq!(rows[0].values, [Some(3.), Some(6.), None]);
+}
+
 #[test]
 fn windows_counters_report_real_apps() {
     let mut p = PerApp::new();

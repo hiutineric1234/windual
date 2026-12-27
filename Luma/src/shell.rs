@@ -162,21 +162,13 @@ pub fn capture(action: crate::capture_link::Command, id: u32) -> std::result::Re
 }
 
 pub fn open_bar(action: &str) -> std::result::Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let root = exe
-        .parent()
-        .and_then(|p| p.parent())
-        .ok_or("Windual folder not found.")?;
-    let bar = root.join("HardwareBar").join("HardwareBar.exe");
-    if !bar.is_file() {
-        return Err("Build Hardware Bar in the Windual folder first.".into());
-    }
+    let bar = crate::suite::host_path().ok_or("Windual.exe could not be found.")?;
     Command::new(&bar)
         .arg(action)
-        .current_dir(bar.parent().unwrap_or(root))
+        .current_dir(bar.parent().ok_or("Windual folder not found.")?)
         .spawn()
         .map(|_| ())
-        .map_err(|_| "Could not open Hardware Bar.".into())
+        .map_err(|_| "Could not open the Windual toolbar.".into())
 }
 fn transparency() -> bool {
     let (mut value, mut size) = (1u32, 4u32);

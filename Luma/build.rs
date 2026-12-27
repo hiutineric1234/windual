@@ -73,8 +73,8 @@ BEGIN
  BEGIN
   BLOCK "040904b0"
   BEGIN
-   VALUE "FileDescription", "Luma desktop launcher\0"
-   VALUE "ProductName", "Luma\0"
+   VALUE "FileDescription", "Windual desktop widgets\0"
+   VALUE "ProductName", "Windual\0"
    VALUE "FileVersion", "0.1.0\0"
   END
  END

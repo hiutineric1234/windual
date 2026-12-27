@@ -32,6 +32,7 @@ pub(super) fn hue(book: &Library, id: Widget) -> Color {
         Widget::Music => LINES[4],
         Widget::Capture => 0xffa4c5ff,
         Widget::Notifications => 0xffffcb88,
+        Widget::Clipboard => 0xff86e2d6,
     }
 }
 #[derive(Copy, Clone)]
@@ -252,7 +253,10 @@ impl View<'_> {
                 p.fill(rect(w - 6., y, 2.7, thumb), 1.3, rgba(c, 134));
             }
         } else {
-            if !matches!(id, Widget::Notifications | Widget::Capture | Widget::Music) {
+            if !matches!(
+                id,
+                Widget::Notifications | Widget::Capture | Widget::Music | Widget::Clipboard
+            ) {
                 targets.add(area, Part::Activity);
             }
             use Signal::*;
@@ -268,6 +272,7 @@ impl View<'_> {
                 Widget::Music => self.music_view(area, ui, &mut targets),
                 Widget::Capture => self.capture_view(area, ui, &mut targets),
                 Widget::Notifications => self.notifications_view(area, ui, &mut targets),
+                Widget::Clipboard => self.clipboard_view(area, ui, &mut targets),
                 Widget::Group(_) => {}
             }
         }
@@ -630,7 +635,7 @@ impl View<'_> {
         let playing = player.flags & 2 != 0;
         targets.add(area, Part::Media(4));
         let title = if !player.connected {
-            "Open Hardware Bar"
+            "Open music controls"
         } else if !active {
             "Nothing playing"
         } else if player.title.trim().is_empty() {

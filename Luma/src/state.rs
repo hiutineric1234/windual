@@ -29,7 +29,10 @@ pub enum Panel {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Hit {
     Pin,
+    WidgetTab(crate::widgets::Section),
+    OpenTool(crate::widgets::Widget),
     SelectWidget(crate::widgets::Widget),
+    SetWidget(crate::widgets::Widget, bool),
     AppOrder(usize),
     AppRows(usize),
     TrackUsage,
@@ -90,6 +93,7 @@ pub enum Request {
     Input(usize),
     Settings(&'static str),
     Toolbar,
+    OpenTool(crate::widgets::Widget),
 }
 pub struct State {
     pub book: Library,
@@ -99,7 +103,10 @@ pub struct State {
     pub music: crate::player::Track,
     pub preview: Option<crate::capture_link::Preview>,
     pub notices: crate::notices::Center,
+    pub clips: crate::clips::Board,
     pub page: Page,
+    pub widget_tab: crate::widgets::Section,
+    pub reset_until: Option<Instant>,
     pub panel: Panel,
     pub group: usize,
     pub hue: usize,
@@ -118,6 +125,7 @@ pub struct State {
     pub glass_ok: bool,
     pub startup: bool,
     pub desktop_ok: bool,
+    pub session_locked: bool,
     pub target: PathBuf,
     pub focus: Option<usize>,
     pub dragging: Option<Key>,
@@ -133,7 +141,10 @@ impl State {
             music: Default::default(),
             preview: None,
             notices: Default::default(),
+            clips: Default::default(),
             page: Page::Home,
+            widget_tab: Default::default(),
+            reset_until: None,
             panel: Panel::None,
             group: 0,
             hue: 0,
@@ -152,6 +163,7 @@ impl State {
             glass_ok: true,
             startup: false,
             desktop_ok: true,
+            session_locked: false,
             target: path,
             focus: None,
             dragging: None,
@@ -389,11 +401,18 @@ impl State {
                     self.frequency.confirm_until = Some(Instant::now() + Duration::from_secs(5));
                 }
             }
+            Hit::WidgetTab(tab) => {
+                self.widget_tab = tab;
+                self.scroll = 0.;
+                self.reset_until = None;
+            }
+            Hit::OpenTool(widget) => return Request::OpenTool(widget),
             Hit::AppOrder(_)
             | Hit::AppRows(_)
             | Hit::TrackUsage
             | Hit::Pin
             | Hit::SelectWidget(_)
+            | Hit::SetWidget(_, _)
             | Hit::LockWidgets
             | Hit::ResetWidgets => {
                 let before = self.book.clone();
@@ -403,15 +422,20 @@ impl State {
                     Hit::TrackUsage => self.book.extra.tracking = !self.book.extra.tracking,
                     Hit::Pin => self.book.pinned = !self.book.pinned,
                     Hit::LockWidgets => self.book.layout_locked = !self.book.layout_locked,
-                    Hit::ResetWidgets => self.book.reset_widgets(),
+                    Hit::ResetWidgets => {
+                        if self.reset_until.is_none_or(|until| until <= Instant::now()) {
+                            self.reset_until = Some(Instant::now() + Duration::from_secs(5));
+                            return Request::None;
+                        }
+                        self.reset_until = None;
+                        self.book.reset_widgets();
+                    }
                     Hit::SelectWidget(id) => {
-                        if let Some(place) = self.book.widget_mut(id) {
-                            place.hidden = !place.hidden;
-                            if !place.hidden {
-                                self.book.pinned = true;
-                            }
+                        if let Some(place) = self.book.widget(id) {
+                            self.book.set_visible(id, place.hidden);
                         }
                     }
+                    Hit::SetWidget(id, visible) => self.book.set_visible(id, visible),
                     _ => {}
                 }
                 if self.book.save(&self.target).is_err() {
@@ -443,6 +467,7 @@ impl State {
                 self.dismiss();
                 self.clear_search();
                 self.page = p;
+                self.reset_until = None;
                 self.group = self.current();
                 if p == Page::Notifications {
                     self.notices.open(&self.book.extra.sources);
@@ -606,7 +631,7 @@ impl State {
                 Ok(on) => {
                     self.startup = on;
                     self.notice(if on {
-                        "Luma will open at sign-in."
+                        "Windual will restore the toolbar and widgets at sign-in."
                     } else {
                         "Start with Windows is off."
                     })
