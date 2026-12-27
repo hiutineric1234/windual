@@ -24,6 +24,7 @@ namespace HardwareBar
             Host.Init();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            if(args.Contains("--restore-taskbar")){WindowsTaskbar.Restore();return;}
             if(args.Contains("--enable-startup") || args.Contains("--disable-startup"))
             {
                 try{Startup.Set(args.Contains("--enable-startup"));}
@@ -65,6 +66,7 @@ namespace HardwareBar
                 {
                     c.EnableCaptureKey();
                     c.EnableDesktopLink();
+                    c.EnableTaskbarMode();
                     capture.Listen(c.CaptureFromDesktop);
                     Application.Run(c);
                 }
@@ -176,7 +178,16 @@ namespace HardwareBar
             }
             catch(InvalidOperationException){}
         }
-        void PowerChanged(object sender,PowerModeChangedEventArgs e) {if(e.Mode==PowerModes.Resume)RepositionSoon();}
+        void PowerChanged(object sender,PowerModeChangedEventArgs e)
+        {
+            if(disposed || (e.Mode!=PowerModes.Suspend && e.Mode!=PowerModes.Resume))return;
+            try{dispatcher.BeginInvoke((Action)delegate{
+                if(disposed)return;
+                powerSuspended=e.Mode==PowerModes.Suspend;
+                if(powerSuspended)ReleaseWindowsBar();
+                else RepositionSoon();
+            });}catch(InvalidOperationException){}
+        }
         void SessionChanged(object sender,SessionSwitchEventArgs e)
         {
             bool locked=e.Reason==SessionSwitchReason.SessionLock || e.Reason==SessionSwitchReason.SessionLogoff ||
@@ -185,8 +196,8 @@ namespace HardwareBar
                 e.Reason!=SessionSwitchReason.ConsoleConnect && e.Reason!=SessionSwitchReason.RemoteConnect))return;
             try{dispatcher.BeginInvoke((Action)delegate{
                 if(disposed)return;
-                if(locked)Studio.Interrupt();
-                Features.Clips.Suspend(locked);
+                if(locked){ReleaseWindowsBar();Studio.Interrupt();}
+                Features.Clips.Suspend(locked);LockShelf(locked);
             });}catch(InvalidOperationException){}
         }
         public void RepositionSoon(){reposition=2;}
@@ -206,6 +217,7 @@ namespace HardwareBar
             if(settingsRequest!=null && settingsRequest.WaitOne(0))OpenSettingsFromLuma();
             if(reposition>0 && --reposition==0) Rebuild();
             UpdateDesktop(desktop.Read(Features.Game.Adjustment.Window));
+            PollShelf();CheckTaskbar();
         }
         internal bool SamplingPaused {get{return paused;}}
         internal void UpdateDesktop(DesktopState windows)
@@ -254,7 +266,7 @@ namespace HardwareBar
         {
             ClosePanel();
             hidden=!hidden;
-            if(hidden)HideNotice();
+            if(hidden){HideNotice();ReleaseWindowsBar();}
             foreach(var bar in bars)bar.Attach(!hidden);
             foreach(var panel in panels.ToArray())panel.ShowPinned(!hidden && panel.SourceBar.Visible);
         }
@@ -273,6 +285,7 @@ namespace HardwareBar
             HideNotice();
             ClosePanel(true);
             Theme.Current=Features.Config=Config;
+            shelf.Update(Pins,Config,windowList,recommended,knownPrograms);
             Features.Clips.Configure(Config.ClipPictures,Config.MaskClips);
             if(clipboardRuntime){Features.Clips.Enable(Config.RememberClips);Features.SyncClipPrivacy();}
             foreach(var bar in bars)bar.Dispose();
@@ -300,7 +313,7 @@ namespace HardwareBar
             foreach(var window in panels.ToArray())
                 if(all || !window.Pinned)window.Close();
         }
-        public void OpenPanel(Toolbar bar,Item item,PanelAnchor anchor)
+        public void OpenPanel(Toolbar bar,Item item,PanelAnchor anchor,AppPicker picker=null)
         {
             var existing=panels.FirstOrDefault(f=>f.SourceBar==bar && f.SourceItem==item);
             var currentWindow=Host.GetForegroundWindow();
@@ -316,9 +329,18 @@ namespace HardwareBar
                 else Features.Feedback(FeedbackCue.Back);
                 return;
             }
-            var window=new Flyout(anchor,item,()=>Current,Config.ShowSeconds,Pins,previousWindow,Features);
+            var window=new Flyout(anchor,item,()=>Current,Config.ShowSeconds,Pins,previousWindow,Features,picker);
             window.SelectTool=ToggleTool;
             window.AddApp=p=>EditLink(null,p);
+            window.OpenCapture=()=>Camera(bar.Target);
+            window.OpenToolOptions=(tool,p)=>ToolMenu(bar,tool,p);
+            window.OpenPinnedTool=tool=>{
+                if(!window.Pinned && !panels.Any(f=>f.SourceBar==bar && f.SourceItem==tool && f.Pinned))
+                    return false;
+                OpenPanel(bar,tool,bar.AnchorFor(bar.FindButton(tool)));
+                return true;
+            };
+            window.RestoreWindowsBar=()=>UseWindualBar(false);
             window.SourceBar=bar;window.SourceItem=item;
             panels.Add(window);
             window.FormClosed+=delegate{panels.Remove(window);if(!bar.IsDisposed)bar.Invalidate();};
@@ -343,6 +365,7 @@ namespace HardwareBar
             int oldKey=Config.CaptureKeyMode;
             bool oldCamera=Config.WindualCapture;
             change();Config.Save();hidden=false;
+            RefreshShelf();
             if(oldKey!=Config.CaptureKeyMode || oldCamera!=Config.WindualCapture)ApplyCaptureKey();
             dispatcher.BeginInvoke((Action)delegate {
                 if(screens) Rebuild();
@@ -388,7 +411,8 @@ namespace HardwareBar
             data.Add(new ToolStripSeparator());
             var rate=Add(data,"Refresh interval").DropDownItems;
             foreach(int n in new[]{1,2,5})Add(rate,n+(n==1?" second":" seconds"),()=>Change(()=>Config.Seconds=n),Config.Seconds==n);
-            var launch=Add(root,"Shortcuts").DropDownItems;
+            var launch=Add(root,"Apps && tools").DropDownItems;
+            AppShelfMenu(launch,p);
             LaunchMenu(launch,p);
             CameraProviders(Add(launch,"Screenshot tool").DropDownItems);
             CaptureKeyMenu(launch);
@@ -430,6 +454,7 @@ namespace HardwareBar
             foreach(int pct in new[]{85,100,115,130})Add(size,pct+"%",()=>Change(()=>Config.Zoom=pct),Config.Zoom==pct);
             root.Add(new ToolStripSeparator());
             Add(root,"Close pinned panels",()=>ClosePanel(true)).Enabled=panels.Any(f=>f.Pinned);
+            TaskbarMenu(root);
             Add(root,"Always on top",()=>Change(()=>Config.OnTop=!Config.OnTop),Config.OnTop);
             Add(root,"Hide over full-screen apps",()=>Change(()=>Config.HideFullscreen=!Config.HideFullscreen),Config.HideFullscreen);
             Add(root,"Start with Windows",()=>{
@@ -447,6 +472,7 @@ namespace HardwareBar
             if(disposing && !disposed)
             {
                 disposed=true;
+                ReleaseWindowsBar();
                 stop.Set();pulse.Stop();pulse.Dispose();
                 SystemEvents.DisplaySettingsChanged-=DisplayChanged;
                 SystemEvents.UserPreferenceChanged-=PreferenceChanged;
@@ -461,6 +487,7 @@ namespace HardwareBar
                 if(menu!=null)menu.Dispose();
                 tray.Visible=false;tray.Dispose();
                 foreach(var bar in bars)bar.Dispose();
+                shelf.Dispose();
                 foreach(var link in Pins)if(link.Icon!=null)link.Icon.Dispose();
                 bars.Clear();
                 dispatcher.Dispose();

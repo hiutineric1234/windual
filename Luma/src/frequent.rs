@@ -237,9 +237,21 @@ impl History {
         self.ranked(current_day())
     }
     fn ranked(&self, today: u32) -> Vec<(String, Totals)> {
+        self.scores(today, self.today, self.by_time)
+    }
+    // Toolbar suggestions use visits over the last week independently of
+    // the current widget's time range and sort order.
+    pub fn suggestions(&self) -> Vec<String> {
+        self.scores(current_day(), false, false)
+            .into_iter()
+            .filter(|(_, t)| t.visits > 0)
+            .map(|(name, _)| name)
+            .collect()
+    }
+    fn scores(&self, today: u32, one_day: bool, by_time: bool) -> Vec<(String, Totals)> {
         let mut map = BTreeMap::<String, Totals>::new();
         for (date, items) in &self.days {
-            if *date > today || today - *date >= if self.today { 1 } else { 7 } {
+            if *date > today || today - *date >= if one_day { 1 } else { 7 } {
                 continue;
             }
             for (name, val) in items {
@@ -250,7 +262,7 @@ impl History {
         }
         let mut list: Vec<_> = map.into_iter().collect();
         list.sort_by_key(|(_, t)| {
-            std::cmp::Reverse(if self.by_time {
+            std::cmp::Reverse(if by_time {
                 (t.seconds, t.visits)
             } else {
                 (t.visits, t.seconds)
@@ -290,6 +302,11 @@ fn visits_ignore_quick_switches_and_expire() {
     ] {
         h.observe(now, name);
     }
+    h.today = true;
+    h.by_time = true;
+    assert_eq!(h.suggestions(), vec!["browser", "editor"]);
+    h.today = false;
+    h.by_time = false;
     let first = h.ranked(now);
     assert_eq!(first.len(), 2);
     assert_eq!(first[0].0, "browser");
@@ -306,6 +323,12 @@ fn visits_ignore_quick_switches_and_expire() {
     let mut next = History::open(&path);
     assert_eq!(next.ranked(now), first);
     assert!(next.ranked(now + 7).is_empty());
+    next.by_time = true;
+    for name in ["editor", "editor", ""] {
+        next.observe(now, name);
+    }
+    assert_eq!(next.ranking()[0].0, "browser");
+    assert_eq!(next.suggestions()[0], "editor");
     next.clear();
     assert!(!next.path.exists());
     assert!(next.ranking().is_empty());

@@ -293,6 +293,7 @@ impl Desktop {
         let mut save = false;
         self.nodes.retain(|n| ids.contains(&n.id));
         let mut allocated = Vec::new();
+        let mut plans = Vec::new();
         for id in ids.iter().copied() {
             let Some(place) = s.book.widget(id).copied() else {
                 continue;
@@ -312,6 +313,25 @@ impl Desktop {
             r = id.constrain(r, area, scale);
             r = crate::widgets::free_slot(r, area, &allocated);
             allocated.push(r);
+            plans.push((id, place, at, screen, r, scale));
+        }
+        for screen in &screens {
+            let indexes: Vec<_> = plans
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| (p.3.handle == screen.handle).then_some(i))
+                .collect();
+            let requested: Vec<_> = indexes.iter().map(|&i| (plans[i].0, plans[i].4)).collect();
+            if let Some((dpi, rectangles)) =
+                crate::widgets::fit_crowded(screen.work, screen.frame.scale(), &requested)
+            {
+                for (i, rect) in indexes.into_iter().zip(rectangles) {
+                    plans[i].4 = rect;
+                    plans[i].5 = dpi;
+                }
+            }
+        }
+        for ((id, place, at, screen, r, scale), preferred) in plans.into_iter().zip(allocated) {
             let node = match self.nodes.iter_mut().find(|n| n.id == id) {
                 Some(n) => n,
                 None => {
@@ -340,7 +360,7 @@ impl Desktop {
             if place.bounds.is_none() || legacy || identified {
                 if let Some(v) = s.book.widget_mut(id) {
                     if place.bounds.is_none() {
-                        v.bounds = Some(r);
+                        v.bounds = Some(preferred);
                     }
                     v.screen = if identified {
                         place.screen.map(|old| displays::Frame {
@@ -496,7 +516,16 @@ impl Desktop {
                             if resize { center(g.initial) } else { screen },
                             MONITOR_DEFAULTTONEAREST,
                         );
-                        let (workarea, scale) = work(monitor);
+                        let (workarea, native) = work(monitor);
+                        // Stay at the compact scale while dragging on the same
+                        // display. Crossing a display boundary restores native DPI.
+                        let scale = if monitor
+                            == MonitorFromPoint(center(g.initial), MONITOR_DEFAULTTONEAREST)
+                        {
+                            g.dpi
+                        } else {
+                            native
+                        };
                         if !resize {
                             r = displays::drag(
                                 g.initial,
@@ -607,8 +636,9 @@ impl Desktop {
                                 .filter(|n| n.hwnd != hwnd)
                                 .map(|n| n.rect)
                                 .collect();
-                            let (area, scale) =
+                            let (area, _) =
                                 work(MonitorFromPoint(center(request), MONITOR_DEFAULTTONEAREST));
+                            let scale = self.nodes[i].dpi;
                             let r = crate::widgets::settle(
                                 request,
                                 g.initial,
@@ -623,7 +653,13 @@ impl Desktop {
                                 MONITOR_DEFAULTTONEAREST,
                             ));
                             self.nodes[i].rect = r;
-                            self.nodes[i].dpi = display.map_or(g.dpi, |d| d.frame.scale());
+                            if r == g.initial {
+                                // A rejected drag must never overwrite an absent monitor's placement.
+                                self.nodes[i].dpi = g.dpi;
+                                let _ = self.nodes[i].paint(c, s);
+                                let _ = self.nodes[i].position(self.host, true);
+                                return None;
+                            }
                             let _ = self.nodes[i].position(self.host, true);
                             if let Some(cfg) = s.book.widget_mut(id) {
                                 cfg.bounds = Some(r);

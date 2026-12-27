@@ -18,33 +18,41 @@ namespace HardwareBar
                 Pins=ShortcutStore.Read(ShortcutStore.FileName,Config);
             }
             catch(Exception ex) { MessageBox.Show(ex.Message,"Could not read shortcuts"); }
-            RequestIcons();
+            RefreshShelf(true);
         }
         void RequestIcons()
         {
-            var pending=Pins.Where(s=>!s.Requested && !s.IsTool).ToArray();
+            var pending=Buttons.Where(s=>!s.Requested && !s.IsTool).ToArray();
             if(pending.Length==0)return;
             foreach(var s in pending)s.Requested=true;
             ThreadPool.QueueUserWorkItem(delegate {
                 foreach(var entry in pending)
                 {
                     var shortcut=entry;
-                    var bitmap=ShortcutIcon.Load(shortcut.Target);
-                    if(bitmap==null)continue;
+                    var app=shortcut.App;
+                    var window=app==null?null:app.Windows.FirstOrDefault();
+                    var path=ShortcutIcon.ProgramFor(shortcut.Target);
+                    var bitmap=window==null?null:AppWindows.IconFor(window);
+                    if(bitmap==null && !shortcut.Script)bitmap=ShortcutIcon.Load(shortcut.Target);
                     try {
                         dispatcher.BeginInvoke((Action)delegate{
-                            if(disposed || !Pins.Contains(shortcut)){bitmap.Dispose();return;}
+                            if(disposed || (!Buttons.Contains(shortcut) && !Pins.Contains(shortcut))){
+                                if(bitmap!=null)bitmap.Dispose();return;
+                            }
                             shortcut.Icon=bitmap;
+                            if(path!=null && !AppShelf.Same(path,shortcut.ProgramPath)){
+                                shortcut.ProgramPath=path;RefreshShelf();
+                            }
                             foreach(var bar in bars)bar.Invalidate();
                         });
-                    } catch(InvalidOperationException){bitmap.Dispose();return;}
+                    } catch(InvalidOperationException){if(bitmap!=null)bitmap.Dispose();return;}
                 }
             });
         }
         public Shortcut LinkFor(Item item)
         {
             int index=(int)item-(int)Item.FirstPin;
-            return index>=0 && index<Pins.Count?Pins[index]:null;
+            return index>=0 && index<Buttons.Count?Buttons[index]:null;
         }
         public void OpenLink(Shortcut shortcut,Point anchor)
         {
@@ -53,7 +61,14 @@ namespace HardwareBar
                 OpenAt(anchor,shortcut.Tool);
                 return;
             }
-            try {Host.Run(QuickLink.Normalize(shortcut.Target));}
+            if(shortcut.App!=null && shortcut.App.Windows.Length>0){
+                ActivateApp(shortcut,anchor);return;
+            }
+            LaunchShortcut(shortcut);
+        }
+        void LaunchShortcut(Shortcut shortcut)
+        {
+            try {using(System.Diagnostics.Process.Start(QuickLink.Launch(QuickLink.Normalize(shortcut.Target)))){}}
             catch(Exception ex) {MessageBox.Show(ex.Message+"\n\nRight-click the button to edit its target.","Windual");}
         }
         void UpdatePins(List<Shortcut> next)
@@ -62,10 +77,10 @@ namespace HardwareBar
             catch(Exception ex) {MessageBox.Show(ex.Message,"Could not save shortcuts");return;}
             var old=Pins.ToArray();
             Pins.Clear();Pins.AddRange(next);
-            foreach(var bar in bars)bar.Place();
+            RefreshShelf(true);
             foreach(var panel in panels.ToArray())panel.RefreshPins();
             foreach(var pin in old)
-                if(pin.Icon!=null && !next.Contains(pin))pin.Icon.Dispose();
+                if(pin.Icon!=null && !next.Contains(pin)){pin.Icon.Dispose();pin.Icon=null;}
             RequestIcons();
         }
         internal void ToggleTool(Item tool)
@@ -124,20 +139,49 @@ namespace HardwareBar
         {
             var next=new List<Shortcut>(Pins);
             int index=next.IndexOf(pin), other=index+direction;
+            if(Config.GroupTools)while(other>=0 && other<next.Count && next[other].IsTool)other+=direction;
             if(index<0 || other<0 || other>=next.Count)return;
             next[index]=next[other];next[other]=pin;
             UpdatePins(next);
         }
-        void PinCommands(ToolStripItemCollection parent,Shortcut pin,Point anchor)
+        void ToolMenu(Toolbar bar,Item item,Point anchor)
         {
-            int index=Pins.IndexOf(pin);
-            Add(parent,"Open",()=>OpenLink(pin,anchor));
-            if(pin.IsTool && pin.Tool==Item.Clips && Features.Clips.Enabled)
+            if(bar.IsDisposed)return;
+            if(item==Item.Screenshot){CameraMenu(bar.Target,anchor);return;}
+            var tool=ToolPicker.Find(item);
+            if(tool==null)return;
+            ClosePanel();
+            if(menu!=null)menu.Dispose();
+            menu=BarMenuRenderer.CreateMenu();
+            var items=menu.Items;
+            Add(items,tool.Name).Enabled=false;
+            Add(items,"Open",()=>OpenAt(anchor,item));
+            var pinned=panels.FirstOrDefault(f=>f.SourceBar==bar && f.SourceItem==item && f.Pinned);
+            if(pinned!=null)Add(items,"Close pinned panel",()=>{if(!pinned.IsDisposed)pinned.Close();});
+            else Add(items,"Pin panel",()=>dispatcher.BeginInvoke((Action)delegate{
+                if(disposed || bar.IsDisposed)return;
+                OpenPanel(bar,item,bar.AnchorFor(bar.FindButton(item)));
+                var panel=panels.FirstOrDefault(f=>f.SourceBar==bar && f.SourceItem==item);
+                if(panel!=null)panel.PinPanel();
+            }));
+            ToolCommands(items,item);
+            BarMenuRenderer.ShowHere(menu,anchor);
+        }
+        void ToolCommands(ToolStripItemCollection parent,Item item)
+        {
+            if(item==Item.Clips && Features.Clips.Enabled)
             {
                 bool pause=!Features.Clips.Paused;
                 Add(parent,pause?"Pause history for 10 minutes":"Resume clipboard history",()=>Features.SetClipPrivacy(pause));
             }
-            if(pin.IsTool)DesktopChoices(parent,pin.Tool);
+            DesktopChoices(parent,item);
+        }
+        void PinCommands(ToolStripItemCollection parent,Shortcut pin,Point anchor)
+        {
+            if(pin.App!=null && AppCommands(parent,pin,anchor))return;
+            int index=Pins.IndexOf(pin);
+            if(pin.App==null || pin.App.Windows.Length==0)Add(parent,"Open",()=>OpenLink(pin,anchor));
+            if(pin.IsTool)ToolCommands(parent,pin.Tool);
             if(!pin.IsTool)Add(parent,"Edit shortcut…",()=>EditLink(pin,anchor));
             var positions=Add(parent,"Position shortcut").DropDownItems;
             Add(positions,"Shortcuts",()=>PositionPin(pin,Item.None),pin.After==Item.None);
@@ -147,8 +191,8 @@ namespace HardwareBar
                 if(Config.Hidden.Contains(dest))continue;
                 Add(positions,"After "+entry.Value,()=>PositionPin(pin,dest),pin.After==dest);
             }
-            Add(parent,"Move earlier",()=>MoveLink(pin,-1)).Enabled=index>0;
-            Add(parent,"Move later",()=>MoveLink(pin,1)).Enabled=index>=0 && index<Pins.Count-1;
+            Add(parent,"Move earlier",()=>MoveLink(pin,-1)).Enabled=index>0 && Pins.Take(index).Any(p=>!Config.GroupTools || !p.IsTool);
+            Add(parent,"Move later",()=>MoveLink(pin,1)).Enabled=index>=0 && Pins.Skip(index+1).Any(p=>!Config.GroupTools || !p.IsTool);
             Add(parent,"Unpin from bar",()=>UpdatePins(Pins.Where(s=>s!=pin).ToList()));
         }
         void PositionPin(Shortcut pin,Item after)
@@ -161,6 +205,10 @@ namespace HardwareBar
         }
         void LaunchMenu(ToolStripItemCollection parent,Point p)
         {
+            if(Config.GroupTools)
+            {
+                Add(parent,"Open tools",()=>OpenAt(p,Item.Tools));return;
+            }
             Add(parent,"Manage shortcuts…",()=>OpenAt(p,Item.AddShortcut));
             parent.Add(new ToolStripSeparator());
             Add(parent,"Show screenshot button",()=>ToggleButton(Item.Screenshot),!Config.Hidden.Contains(Item.Screenshot));
@@ -169,24 +217,6 @@ namespace HardwareBar
         void ToggleButton(Item button)
         {
             Change(()=>{if(!Config.Hidden.Add(button))Config.Hidden.Remove(button);});
-        }
-        public void ShowMore(Point anchor,int start)
-        {
-            if(menu!=null)menu.Dispose();
-            menu=BarMenuRenderer.CreateMenu();
-            foreach(var entry in Pins.Skip(start))
-            {
-                var pin=entry;
-                var row=Add(menu.Items,SafeTitle(pin));
-                row.Click+=(sender,args)=>{if(Control.MouseButtons!=MouseButtons.Right)OpenLink(pin,anchor);};
-                row.ToolTipText=pin.IsTool?pin.Label:pin.Target;
-                row.MouseUp+=(sender,args)=>{
-                    if(args.Button==MouseButtons.Right)dispatcher.BeginInvoke((Action)(()=>ShowMenu(anchor,pin)));
-                };
-            }
-            menu.Items.Add(new ToolStripSeparator());
-            Add(menu.Items,"Manage shortcuts…",()=>OpenAt(anchor,Item.AddShortcut));
-            BarMenuRenderer.ShowHere(menu,anchor);
         }
     }
 }

@@ -33,7 +33,8 @@ namespace HardwareBar
             void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, IntPtr find, uint flags);
             // Unused slots in the native interface preceding GetIconLocation.
             void GetIDList(); void SetIDList(); void GetDescription(); void SetDescription();
-            void GetWorkingDirectory(); void SetWorkingDirectory(); void GetArguments(); void SetArguments();
+            void GetWorkingDirectory(); void SetWorkingDirectory();
+            void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder value, int size); void SetArguments();
             void GetHotkey(); void SetHotkey(); void GetShowCmd(); void SetShowCmd();
             void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, out int index);
         }
@@ -50,6 +51,40 @@ namespace HardwareBar
                    !ext.Equals(".website", StringComparison.OrdinalIgnoreCase);
         }
 
+        internal static bool LocalProgram(string file)
+        {
+            try{return Local(file) && file.EndsWith(".exe",StringComparison.OrdinalIgnoreCase);}
+            catch(Exception){return false;}
+        }
+        // Only associate a plain application shortcut with a running program.
+        // A link with arguments might start a different workspace or web app.
+        internal static string ProgramFor(string target)
+        {
+            if(LocalProgram(target))return Environment.ExpandEnvironmentVariables(target);
+            if(String.IsNullOrEmpty(target) || !target.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase))return null;
+            bool initialized=false;
+            object link=null;
+            try
+            {
+                if(!Local(target))return null;
+                initialized=CoInitializeEx(IntPtr.Zero,0)>=0;
+                link=Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+                ((IPersistFile)link).Load(target,0);
+                var data=(IShellLinkW)link;
+                var value=new StringBuilder(2048);
+                data.GetArguments(value,value.Capacity);
+                if(value.Length!=0)return null;
+                data.GetPath(value,value.Capacity,IntPtr.Zero,4);
+                var path=Environment.ExpandEnvironmentVariables(value.ToString());
+                return LocalProgram(path) && File.Exists(path)?Path.GetFullPath(path):null;
+            }
+            catch(Exception){return null;}
+            finally
+            {
+                if(link!=null)Marshal.ReleaseComObject(link);
+                if(initialized)CoUninitialize();
+            }
+        }
         static bool LocalShortcut(string file)
         {
             object link = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));

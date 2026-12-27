@@ -342,6 +342,8 @@ internal static class Check
             if(args.Contains("--live-only"))return TestDesktop();
             TestFeatures();
             var output=args[0];
+            ShelfTests.Run(output);
+            if(args.Contains("--shelf-only"))return 0;
             CaptureTests.Run(output);
             ActivityTests.Run(output);
             if(args.Contains("--capture-only"))return 0;
@@ -395,7 +397,7 @@ internal static class Check
             }
             foreach(var screen in Screen.AllScreens)
             {
-                float scale=Host.DpiScale(screen);
+                float scale=Toolbar.FitFloating(Host.DpiScale(screen),screen.WorkingArea.Width,strip.Width);
                 string name=Host.DisplayName(screen);
                 Console.WriteLine(name+" | "+scale+" | "+screen.WorkingArea);
                 int width=(int)Math.Ceiling(strip.Width*scale),height=(int)Math.Ceiling(Strip.Height*scale);
@@ -618,7 +620,9 @@ namespace HardwareBar
         internal void ClickRow(string label)
         {
             var r=parts.Single(p=>!p.Fixed && p.Hint!=null && (p.Hint==label || p.Hint.StartsWith(label+"\n"))).Rect;
-            ClickPart(r.X+22,r.Y+10);
+            if(r.Top-offset<top || r.Bottom-offset>Height/scale-7)
+                ScrollBy(r.Y-offset-top);
+            ClickPart(r.X+22,r.Y+10-offset);
         }
         internal void StartExample()
         {

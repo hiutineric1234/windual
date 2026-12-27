@@ -15,7 +15,8 @@ if /i "%~1"=="test" goto test
 set "target=%CD%\HardwareBar.exe"
 if /i "%~1"=="suite" set "target=%~dp0..\Windual.exe"
 "%fw%\csc.exe" %opts% /target:winexe /out:"%target%" *.cs || goto failed
-echo Built "%target%"
+"%fw%\csc.exe" /nologo /platform:x64 /optimize+ /warnaserror /codepage:65001 /r:System.Windows.Forms.dll /win32icon:HardwareBar.ico /target:winexe /out:"%~dp0..\WindualRecovery.exe" WindowsTaskbar.cs Recovery\Main.cs || goto failed
+echo Built "%target%" and WindualRecovery.exe
 goto done
 :test
 set "out=%TEMP%\Windual\HardwareBar-Checks"

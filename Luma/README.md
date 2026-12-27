@@ -6,6 +6,8 @@ Luma is the Rust desktop component of [Windual](../README.md). Open **Windual.ex
 
 Each panel sits on the Windows desktop behind application windows. The first group uses a narrow column, with more groups and device panels alongside it. Luma keeps its own shortcuts and leaves your Windows desktop icons in place.
 
+If switching to a smaller screen makes the panels overlap, Luma tries a more compact layout. This leaves the saved positions intact when the original display returns.
+
 | Action | How |
 | --- | --- |
 | Manage the panels | Hover a title and select **…**, or open **Widgets** in Windual |
@@ -28,13 +30,13 @@ Click **Performance** on the desktop or open **Device** in Luma.
 
 - **Overview** shows 60-second graphs for CPU, memory, the busiest GPU engine, network transfers and disk activity. Available desktop panels also include graphics temperature, dedicated memory, fan and clock readings, CPU threads and free drive space. A dash means a counter is unavailable or warming up.
 - **Top apps** lets you rank 3, 5 or 8 apps by CPU use, private working set or busiest GPU engine. The Top apps list size of 3, 5 or 8 is shared with the toolbar. The number beside an app is its process count. The bars are relative to the largest reading in the selected column. **Add to desktop** shows the same view on the desktop. The desktop and toolbar share one process sampler while Top apps is open. The extra process counters stop when no Top apps view is visible. The Windual row includes the host, desktop and Capture.
-- **Most used** is optional. Choose **Start counting** to count foreground visits of at least two seconds while the desktop component is running. A minute without input pauses counting. The list can show today's visits or the last seven days, sorted by visits or active time. A row with an arrow brings its running window forward. **Pause counting** stops new observations. Select **Clear history** and confirm to remove the totals.
+- **Most used** is optional. Choose **Start counting** to count foreground visits of at least two seconds while the desktop component is running. A minute without input pauses counting. The list can show today's visits or the last seven days, sorted by visits or active time. A row with an arrow brings its running window forward. **Pause counting** stops new observations. Select **Clear history** and confirm to remove the totals. The [toolbar](../HardwareBar/README.md#switching-apps) can suggest up to three frequently visited apps. It uses the last seven days of visits while counting is enabled.
 
 ![Example of the Top apps view with synthetic data](../docs/top-apps.png)
 
 ## Clipboard
 
-Choose **Widgets → Tools → Clipboard → + Add**, or right-click the toolbar Clipboard icon and choose **Show Clipboard on desktop**. Pinning alone never enables collection. Enable text or text and pictures in the widget. Future copies appear on both surfaces.
+Choose **Widgets → Tools → Clipboard → + Add**, or open **Tools** on the bar, right-click **Clipboard** and choose **Show Clipboard on desktop**. Pinning alone never enables collection. Enable text or text and pictures in the widget. Future copies appear on both surfaces.
 
 ![Sample Clipboard widget with text, a picture and masked text](../docs/clipboard.png)
 
@@ -82,7 +84,7 @@ MP4 previews are temporary until you choose **Save as**. **Play video** uses you
 
 ![The desktop widget showing a recorded video](../docs/video-widget.png)
 
-The three widget buttons always open Windual Capture. To open a chooser by keyboard, right-click the Hardware Bar camera, select Windual as the default camera and choose **Capture shortcut → Print Screen**.
+The three widget buttons always open Windual Capture. To open a chooser by keyboard, open **Tools** on the bar, right-click **Capture**, select Windual as the default camera and choose **Capture shortcut → Print Screen**.
 
 ## Organize shortcuts
 

@@ -126,7 +126,7 @@ pub fn choose(
         .unwrap_or(fallback)
 }
 pub fn drag(initial: Bounds, start: [i32; 2], now: [i32; 2], from: f32, to: f32) -> Bounds {
-    let ratio = to / from.max(1.);
+    let ratio = to / from.max(0.25);
     let scale = |n: i32| (n as f32 * ratio).round() as i32;
     [
         now[0] - scale(start[0] - initial[0]),
@@ -149,6 +149,17 @@ mod tests {
             },
             work: area,
         }
+    }
+    #[test]
+    fn compact_drag_preserves_pointer_offset() {
+        assert_eq!(
+            drag([30, 40, 192, 120], [45, 60], [50, 80], 0.8, 0.8),
+            [35, 60, 192, 120]
+        );
+        assert_eq!(
+            drag([30, 40, 192, 120], [45, 60], [150, 200], 0.8, 1.6),
+            [120, 160, 384, 240]
+        );
     }
     #[test]
     fn disconnected_stacked_display_scales_temporarily_and_returns() {

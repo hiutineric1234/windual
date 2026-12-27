@@ -458,6 +458,102 @@ pub fn free_slot(request: Bounds, area: Bounds, taken: &[Bounds]) -> Bounds {
     }
     best
 }
+/// If the desktop loses space (for example when a monitor disconnects or a
+/// vertical appbar appears), try a temporary layout on just that display.
+/// The returned rectangles are for painting and input, never for saving.
+pub fn fit_crowded(
+    area: Bounds,
+    scale: f32,
+    cards: &[(Widget, Bounds)],
+) -> Option<(f32, Vec<Bounds>)> {
+    let intersects = |a: Bounds, b: Bounds, gap: i32| {
+        a[0] < b[0] + b[2] + gap
+            && b[0] < a[0] + a[2] + gap
+            && a[1] < b[1] + b[3] + gap
+            && b[1] < a[1] + a[3] + gap
+    };
+    if cards.len() < 2
+        || cards.len() > 48
+        || !cards
+            .iter()
+            .enumerate()
+            .any(|(i, a)| cards[..i].iter().any(|b| intersects(a.1, b.1, 0)))
+    {
+        return None;
+    }
+    let [x, y, w, h] = area;
+    // Preserve native text size first, then try progressively tighter scales.
+    // Never force tiny or clipped controls just to fill every grid cell.
+    for factor in [1., 0.96, 0.92, 0.88, 0.84, 0.80, 0.76] {
+        let dpi = scale * factor;
+        let gap = (6. * dpi).round().max(3.) as i32;
+        for fraction in [1., 0.70, 0.45, 0.25, 0.12, 0.] {
+            let mut size = Vec::with_capacity(cards.len());
+            let mut pixels = 0i64;
+            for &(id, r) in cards {
+                let (mw, mh) = id.minimum();
+                let side = |v: i32, min: i32| {
+                    let smallest = (min as f32 * dpi).ceil() as i32;
+                    smallest + ((v - smallest).max(0) as f32 * fraction).round() as i32
+                };
+                let (a, b) = (side(r[2], mw), side(r[3], mh));
+                pixels += i64::from(a) * i64::from(b);
+                size.push((a, b));
+            }
+            if pixels > i64::from(w) * i64::from(h) {
+                continue;
+            }
+            for sort in 0..3 {
+                let mut order: Vec<_> = (0..cards.len()).collect();
+                order.sort_by_key(|&i| {
+                    let (a, b) = size[i];
+                    std::cmp::Reverse(match sort {
+                        0 => (i64::from(b), a),
+                        1 => (i64::from(a), b),
+                        _ => (i64::from(a) * i64::from(b), b),
+                    })
+                });
+                let mut placed: Vec<Bounds> = Vec::with_capacity(cards.len());
+                let mut result = vec![[0; 4]; cards.len()];
+                for i in order {
+                    let (a, b) = size[i];
+                    let mut best = None;
+                    for left in std::iter::once(x).chain(placed.iter().map(|p| p[0] + p[2] + gap)) {
+                        if left + a > x + w {
+                            continue;
+                        }
+                        // At a given x, a collision can only be avoided by
+                        // moving below the blocking card. Each pass advances.
+                        let mut top = y;
+                        while top + b <= y + h {
+                            let test = [left, top, a, b];
+                            let next = placed
+                                .iter()
+                                .filter(|p| intersects(**p, test, gap))
+                                .map(|p| p[1] + p[3] + gap)
+                                .max();
+                            if let Some(bottom) = next {
+                                top = bottom;
+                                continue;
+                            }
+                            best = Some(best.unwrap_or((top, left)).min((top, left)));
+                            break;
+                        }
+                    }
+                    let Some((top, left)) = best else {
+                        break;
+                    };
+                    result[i] = [left, top, a, b];
+                    placed.push(result[i]);
+                }
+                if placed.len() == cards.len() {
+                    return Some((dpi, result));
+                }
+            }
+        }
+    }
+    None
+}
 pub fn settle(
     request: Bounds,
     original: Bounds,
@@ -519,6 +615,71 @@ pub fn settle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn small_display_beside_appbar_is_a_temporary_layout() {
+        let ids = [
+            Widget::Group(0),
+            Widget::Group(1),
+            Widget::Group(2),
+            Widget::Group(3),
+            Widget::Performance,
+            Widget::Graphics,
+            Widget::Network,
+            Widget::Disk,
+            Widget::TopApps,
+            Widget::Frequent,
+            Widget::Music,
+            Widget::Capture,
+            Widget::Notifications,
+            Widget::Clipboard,
+        ];
+        let sizes = [
+            (130, 470),
+            (470, 150),
+            (470, 150),
+            (470, 150),
+            (580, 150),
+            (580, 150),
+            (285, 150),
+            (285, 150),
+            (580, 270),
+            (580, 270),
+            (620, 165),
+            (620, 90),
+            (620, 270),
+            (600, 240),
+        ];
+        let cards: Vec<_> = ids
+            .into_iter()
+            .zip(sizes)
+            .map(|(id, (w, h))| (id, [0, 0, w, h]))
+            .collect();
+        let original = cards.clone();
+        for work in [
+            [0, 0, 942, 768],
+            [-1024, -768, 942, 768],
+            [82, -1080, 1198, 1080],
+        ] {
+            let (dpi, fitted) = fit_crowded(work, 1., &cards).expect("room for all panels");
+            assert!((0.76..=1.).contains(&dpi));
+            assert_eq!(fitted.len(), cards.len());
+            for (i, &p) in fitted.iter().enumerate() {
+                assert_eq!(p, cards[i].0.constrain(p, work, dpi));
+                for &q in &fitted[..i] {
+                    assert!(
+                        p[0] + p[2] <= q[0]
+                            || q[0] + q[2] <= p[0]
+                            || p[1] + p[3] <= q[1]
+                            || q[1] + q[3] <= p[1]
+                    );
+                }
+            }
+            let clear: Vec<_> = ids.into_iter().zip(fitted).collect();
+            assert!(fit_crowded(work, 1., &clear).is_none());
+            assert_eq!(cards, original);
+        }
+        assert!(fit_crowded([0, 0, 100, 100], 1., &cards).is_none());
+    }
     #[test]
     fn move_and_resize_keep_other_panels_accessible() {
         let area = [-780, -1440, 2478, 1440];

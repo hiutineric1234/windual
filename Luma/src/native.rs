@@ -753,6 +753,18 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             if wp.0 == 0 || !suite::peer(HWND(wp.0 as _)) {
                 return zero;
             }
+            if command == crate::app_feed::SUGGEST {
+                let names = access(|w| {
+                    if w.s.book.extra.tracking && !w.s.session_locked {
+                        w.s.frequency.suggestions()
+                    } else {
+                        Vec::new()
+                    }
+                })
+                .unwrap_or_default();
+                crate::app_feed::send_suggestions(hwnd, HWND(wp.0 as _), &names);
+                return LRESULT(1);
+            }
             if matches!(command, crate::app_feed::START | crate::app_feed::STOP) {
                 let subscriber = crate::app_feed::Subscriber::subscribe(hwnd, HWND(wp.0 as _));
                 if let Some(client) = subscriber {

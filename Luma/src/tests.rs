@@ -204,7 +204,7 @@ fn each_widget_has_independent_targets_and_respects_lock() {
         s.music.connected = true;
         s.music.flags = 31;
         let mut c = Canvas::new().unwrap();
-        for scale in [1., 1.5, 2.] {
+        for scale in [0.76, 0.92, 1., 1.5, 2.] {
             for id in s.book.widgets().collect::<Vec<_>>() {
                 let (minw, minh) = id.minimum();
                 for (w, h) in [(minw, minh), (minw * 2, 259)] {

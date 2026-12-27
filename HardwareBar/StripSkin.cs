@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 
@@ -8,7 +9,7 @@ namespace HardwareBar
         readonly BarEdge edgeMode;
         int trayPosition,trayLength;
 
-        void DrawSurface(Graphics g,bool glassBuffer)
+        void DrawSurface(Graphics g,bool glassBuffer,float phase)
         {
             var area=new Rectangle(0,0,Width,LogicalHeight);
             if(Theme.Current.Glass)WindowsGlass.Background(g,area,Vertical,false,glassBuffer);
@@ -22,8 +23,10 @@ namespace HardwareBar
                 else {int x=edgeMode==BarEdge.Right?1:Width-1;g.DrawLine(line,x,0,x,LogicalHeight);}
             }
             if(trayLength<=0)return;
-            var group=Vertical?new Rectangle(13,trayPosition-3,Width-26,trayLength+6):
-                new Rectangle(trayPosition-3,3,trayLength+6,LogicalHeight-6);
+            int start=trayPosition+(int)Math.Round(trayShift*(1-phase));
+            int span=trayLength+(int)Math.Round(trayStretch*(1-phase));
+            var group=Vertical?new Rectangle(13,start-3,Width-26,span+6):
+                new Rectangle(start-3,3,span+6,LogicalHeight-6);
             using(var path=Round(group.X,group.Y,group.Width,group.Height,Theme.Current.Rounded?16:5))
             using(var bg=new LinearGradientBrush(group,Color.FromArgb(Theme.Current.Glass?41:20,Blue),Color.FromArgb(Theme.Current.Glass?15:10,Ink),
                 Vertical?LinearGradientMode.Vertical:LinearGradientMode.Horizontal))

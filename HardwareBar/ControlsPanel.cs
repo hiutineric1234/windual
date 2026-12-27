@@ -69,6 +69,7 @@ namespace HardwareBar
         {
             if(busy || refreshing)return;
             ticks++;
+            if(page==Item.Tools){Invalidate();return;}
             if(page==Item.Clips){ExpireClipConfirmation();if(features.Clips.Paused)Invalidate();return;}
             if(page==Item.TopApps){LoadApps();return;}
             if(page==Item.Music){ReadMusic();return;}
@@ -117,7 +118,7 @@ namespace HardwareBar
                 case Item.Display: ReadDisplays();break;
                 case Item.Net: Query(Networks.Summary,s=>network=s);break;
                 case Item.Disk: Query(FreeSpace,list=>storage=list);break;
-                case Item.Search: Query(Applications,list=>apps=list);break;
+                case Item.Search: Query(()=>Applications(),list=>apps=list);break;
             }
         }
         void Master()

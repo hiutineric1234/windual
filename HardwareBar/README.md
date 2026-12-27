@@ -2,12 +2,12 @@
 
 Hardware Bar provides the toolbar and Windows host in [Windual](../README.md). Open **Windual.exe** in the parent folder to use the toolbar and [desktop widgets](../Luma/README.md) together. Click the tray icon to open Windual, or right-click it for the toolbar menu.
 
-Click the **sliders** near the clock for settings. You can also right-click an empty part of the toolbar or its tray icon. The first three menu entries match the three sections of the bar.
+Click the **sliders** near the clock for settings. You can also right-click an empty part of the toolbar or its tray icon. The same menu controls all three sections of the bar.
 
 | Section | What belongs there |
 | --- | --- |
 | **Hardware** | Live readings and performance graphs |
-| **Shortcuts** | Screenshot, Timer, Clipboard, Find an app, Music, Calculator and your own apps, files, folders and websites |
+| **Apps & tools** | Tools, pinned shortcuts, open windows and optional app suggestions |
 | **Controls** | Bluetooth, Wi-Fi, Display, Sound, safe removal, keyboard layout, toolbar settings and clock |
 
 ## Hardware
@@ -18,22 +18,47 @@ Click CPU, RAM or GPU and select **Top apps** to compare 3, 5 or 8 applications.
 
 GPU readings depend on the driver. Load represents the busiest engine on the selected GPU. Hardware Bar does not collect CPU temperature.
 
-## Shortcuts
+## Apps and tools
 
-Use **+** beside the camera. Select a tool to add it, then click its icon to open it. Select **Added** to remove it. The tool stays removed when you restart. Adding Clipboard never starts clipboard collection.
+Click the **four colored squares** in the middle of the bar. Choose **Capture**, **Timer**, **Clipboard**, **Find app**, **Music** or **Calculator**. Use the arrow keys or Tab to move between tools and Enter to select. Right-click a tool or press Shift + F10 for options. **Alt + Left** returns to the grid. **Esc** closes it.
 
-- **Screenshot** opens the [Windual capture bar](#capture-and-print-screen). Right-click the camera for individual modes, the open preview, the keyboard shortcut and alternate capture tools.
+### Switching apps
+
+- **Pin app or script** adds an app, file, folder, website or trusted script. You can also drag files onto the bar. A pinned script runs only when you open it. PowerShell uses the existing execution policy. Other scripts use their Windows file association.
+- A dot marks a running app. The active app has a longer accent line. Click an icon to switch to its window, minimize the active window or restore a minimized window. A number opens a list of that app’s windows with the display and state of each. Use the arrows and Enter to choose.
+- Open windows on the current Windows desktop appear automatically, including windows on another monitor. Windual groups them by program. A pinned executable or a plain local app shortcut can share its button with the running app. A shortcut with special arguments keeps its own launch action. Temporary buttons disappear when their last window closes.
+- **+N** opens the rest of the list when space is tight. When the active app is in that list, its icon appears on the button and it comes first in the list. Right-click a running app or use **…** in that list to pin an app when a launch target is available. Right-click a pin to edit, move or remove it. Removing a pin leaves the original file intact. An open window remains available until it closes.
+- Right-click a blank part of the bar for **Apps & tools → Show open windows** and **Most used suggestions**. Choose Off, 1, 2 or 3. Windual defaults to two suggestions after you enable **Device → Most used → Start counting**. A star marks a suggested app. Windual skips apps that are already open or pinned and apps without a known local launch target.
+- The desktop shares up to 16 app names from seven days of local visit counts. Pausing counting removes suggestions. The bar reads window titles when you open the window picker or its menu and keeps them out of the usage history.
+- Change **Appearance & effects → Motion & sound → Motion** to **Full** for icon lifts, clicks, sliding app positions and the staggered Tools grid. Choose **Fade** for less motion or **Off** for none. Windual also respects the Windows menu animation setting.
+
+### Replacing the Windows taskbar
+
+On a new installation, the Windows taskbar stays visible. To hide it across displays, right-click the Windual bar and select **Hide Windows taskbar while running**. Explorer keeps running. Windual leaves the Windows Start menu and notification area with Explorer. Press the Windows key for Start. Restore the Windows taskbar when you need its tray icons.
+
+| To bring back the Windows taskbar | Action |
+| --- | --- |
+| From Windual | Open **Tools → Show Windows taskbar** or use the same command on the bar’s right-click menu. |
+| From the keyboard | Press **Ctrl + Alt + Shift + T**. |
+| If Windual stops responding | Run **WindualRecovery.exe** next to Windual, or run `Windual.exe --restore-taskbar`. |
+
+Windual starts a separate recovery helper only for this option. It checks the recovery shortcut before hiding the taskbar. If the shortcut is busy, Windual leaves the taskbar available. The helper restores the taskbar on exit or after about seven seconds without a response. Choosing **Hide toolbar** temporarily restores it too. If Windows auto-hide was on before, move the pointer to the taskbar edge to reveal it after recovery.
+
+### Using the tools
+
+Right-click a tile and choose **Pin panel** to keep a tool open while you use another. Capture has its own window and desktop widget.
+
+- **Capture** opens the [Windual capture bar](#capture-and-print-screen). Right-click the camera for individual modes, the open preview, the keyboard shortcut and alternate capture tools.
 - **Clipboard history** starts off. Enable text or text and pictures in either the toolbar or the [Clipboard widget](../Luma/README.md#clipboard). They share a single list of up to 20 new copies in memory, with a 48 MiB data limit. Type to search visible text, click an entry to copy, then paste with Ctrl + V. The × removes an entry. Choose **Pause 10 min** to temporarily hide earlier entries and skip new text and pictures. The Clipboard icon shows a pause badge. Right-click it to pause or resume. **Hide text** masks all text previews while continuing to collect entries. The list clears on lock, exit or disabling history. Windows clipboard history is independent. Password detection can miss unmarked browser copies.
 - **Find an app** searches app and file shortcuts, including the Start menu and desktop. Enter launches the first result.
-- To pin your own shortcut, use **+ → App, file, folder or website**. You can also drag files or folders onto the bar. Right-click a shortcut to edit, move or unpin it. Unpinning leaves the original file intact.
-- **Position shortcut** moves an icon to a different spot. Pick **Shortcuts** to return it beside the camera. It appears in only one place. Extra icons go into **…** when space runs out.
-- If the camera or **+** is hidden, open the **Shortcuts** menu to restore it. **Manage shortcuts** opens the same picker as **+**.
+- **Position shortcut** moves a pin to a different spot. Pick **Shortcuts** to return it to the center.
+- For separate tool icons, turn off **Apps & tools → Group tools in one button**. Your existing tool choices return. Use **+** or **Manage shortcuts** to add and remove individual tools in that layout.
 
 ### Capture and Print Screen
 
-Click the camera to open [Windual Capture](../Capture/README.md). **Record video** is selected first. Choose **Screenshot** or **Record GIF** to switch. Right-click the camera to open a mode directly. The toolbar has a fallback screenshot and GIF editor if the separate Rust app is missing.
+Choose **Tools → Capture** to open [Windual Capture](../Capture/README.md). **Record video** is selected first. Choose **Screenshot** or **Record GIF** to switch. Right-click the **Capture** tile to open a mode directly. The toolbar has a fallback screenshot and GIF editor if the separate Rust app is missing.
 
-To open the same selector from another app, right-click the camera and choose **Capture shortcut → Print Screen** or **Ctrl + Print Screen**. You can also use **Shortcuts → Capture shortcut** in the toolbar menu. New installations start with the shortcut **Off**. Windows reserves the chosen combination while Hardware Bar is running with Windual as the default camera. If it is taken, select the other combination or free the key in the app that owns it. Changing the camera provider or choosing **Off** releases the key.
+To open the same selector from another app, right-click **Capture** and choose **Capture shortcut → Print Screen** or **Ctrl + Print Screen**. You can also use **Apps & tools → Capture shortcut** in the toolbar menu. New installations start with the shortcut **Off**. Windows reserves the chosen combination while Hardware Bar is running with Windual as the default camera. If it is taken, select the other combination or free the key in the app that owns it. Changing the camera provider or choosing **Off** releases the key.
 
 ![Windual Capture with MP4 selected](../docs/capture-modes.png)
 
@@ -41,7 +66,7 @@ Select an area on either monitor. MP4 and GIF wait for **Record**. For MP4, sele
 
 Use `Windual.exe --capture` or `Windual.exe --gif` for Windows shortcuts. Both commands work with a running toolbar or start it as needed. `Windual.exe --video` launches the Rust selector directly.
 
-**Shortcuts → Screenshot tool** or **right-click camera → Default camera action** lets you choose Windual, PicPick or Windows Snipping Tool. PicPick uses its own Region shortcut under **Options → Hotkeys**. Choose a Print Screen combination. If PicPick is closed, the first capture can take a few seconds.
+**Apps & tools → Screenshot tool** or **right-click Capture → Default camera action** lets you choose Windual, PicPick or Windows Snipping Tool. PicPick uses its own Region shortcut under **Options → Hotkeys**. Choose a Print Screen combination. If PicPick is closed, the first capture can take a few seconds.
 
 ### Music
 
@@ -63,12 +88,12 @@ The panel shows the date of the [Frankfurter](https://frankfurter.dev/) referenc
 
 ### Timer
 
-Click the **stopwatch** beside the camera. If it is missing, select **+ → Countdown timer**.
+Click **Tools → Timer**. The Tools icon shows progress while the grid is closed.
 
 1. Pick a preset or use the arrows for hours, minutes and seconds.
 2. Select **Visual**, **Sound** or **Both**. For sound, choose **Glass** or **Wood** and select **Play once**, **Play twice** or **Play 3 times**. **Alert volume** adjusts this timer independently of Windows volume. **Preview** lets you try the alert without starting or changing a countdown.
-3. Click **Start countdown**. The shortcut shows the remaining time and progress. Close the panel to keep working. Click the time to pause, resume or reset.
-4. At zero, the shortcut displays **Done**. In visual mode the open timer turns into a completion card. With the panel closed, a small card appears next to the bar for ten seconds without taking keyboard focus. **Dismiss** stops the sound immediately. **Repeat** starts the same countdown again. Full-screen hiding also hides the card. Exiting the app ends the timer.
+3. Click **Start countdown**. The Timer tile shows the remaining time. Close the panel to keep working. Reopen Timer to pause, resume or reset.
+4. At zero, the tile displays **Done**. In visual mode the open timer turns into a completion card. With the panel closed, a small card appears next to the bar for ten seconds without taking keyboard focus. **Dismiss** stops the sound immediately. **Repeat** starts the same countdown again. Full-screen hiding also hides the card. Exiting the app ends the timer.
 
 [Glass WAV](Sounds/Glass.wav) · [Glass MP3](Sounds/Glass.mp3) · [Wood WAV](Sounds/Wood.wav) · [Wood MP3](Sounds/Wood.mp3)
 
@@ -129,7 +154,7 @@ These taps were trimmed, pitch-adjusted and layered from an original Sound recor
 
 ## Build and test
 
-Use the [root build](../README.md#build-and-run) to create **Windual.exe**. For standalone toolbar development, **Build.cmd** in this folder creates **HardwareBar.exe**. If a full build is present, older shortcuts to HardwareBar.exe forward to Windual. The C# build uses the Windows 11 x64 .NET Framework compiler, Windows media sessions and WPF for local playback. The WAVs and icon are embedded in the host executable.
+Use the [root build](../README.md#build-and-run) to create **Windual.exe**. For standalone toolbar development, **Build.cmd** in this folder creates **HardwareBar.exe** and places **WindualRecovery.exe** in the parent folder. If a full build is present, older shortcuts to HardwareBar.exe forward to Windual. The C# build uses the Windows 11 x64 .NET Framework compiler, Windows media sessions and WPF for local playback. The WAVs and icon are embedded in the host executable.
 
 **Build.cmd test** runs counter and rendering tests, including capture, GIF, grouping and layout checks. These use local hardware counters, network and audio devices. Results and example renders go to `%TEMP%\Windual\HardwareBar-Checks`.
 

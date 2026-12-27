@@ -79,6 +79,16 @@ namespace HardwareBar
 {
     internal sealed partial class Flyout
     {
+        // Simulated 200% monitors can exceed the real desktop size on a
+        // small remote display. Assert both the logical fit and the exact
+        // Windows-imposed height and scroll range for that case.
+        bool FitsTestPage()
+        {
+            int target=Px(y+10);
+            int available=Math.Min(target,SystemInformation.MaxWindowTrackSize.Height);
+            return y+10<=600 && Height==available &&
+                maxScroll==Math.Max(0,(int)Math.Ceiling((target-available)/scale));
+        }
         internal void TestCurrencyMath()
         {
             foreach(Keys key in new[]{Keys.Delete,Keys.D1,Keys.D5,Keys.Add,Keys.D5,Keys.Enter,Keys.Multiply,Keys.D3,Keys.Enter})
@@ -116,7 +126,7 @@ namespace HardwareBar
                             foreach(Keys k in new[]{Keys.NumPad8,Keys.NumPad0,Keys.Add,Keys.D2,Keys.D0})
                                 if(!c.CalculatorInput(k))throw new Exception("Currency keyboard");
                             if(c.answer!="780" || c.money.Preview!="100" || c.money.Expression!="80 + 20" ||
-                                c.money.History.Count!=0 || c.maxScroll!=0 || !area.Contains(c.Bounds))throw new Exception("Currency subtotal");
+                                c.money.History.Count!=0 || !c.FitsTestPage() || !area.Contains(c.Bounds))throw new Exception("Currency subtotal");
                             c.ClickRow("=");
                             if(!c.convert || c.money.Value!="100" || c.answer!="780" || c.money.History.Count!=1)
                                 throw new Exception("Currency equals should keep the currency page open");

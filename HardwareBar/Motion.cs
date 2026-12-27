@@ -10,6 +10,26 @@ namespace HardwareBar
     {
         readonly Timer hoverFrames=new Timer{Interval=16};
         readonly Stopwatch hoverTime=new Stopwatch();
+        readonly Stopwatch shelfTime=new Stopwatch();
+        readonly Stopwatch tapTime=new Stopwatch();
+        Item tapped=Item.None;
+        Shortcut tappedShortcut;
+        Item Tapped
+        {
+            get{
+                if(tappedShortcut==null)return tapped;
+                int index=app.Buttons.IndexOf(tappedShortcut);
+                return index<0?Item.None:(Item)((int)Item.FirstPin+index);
+            }
+        }
+        float TapPhase {get{return tapTime.IsRunning?Math.Min(1f,tapTime.ElapsedMilliseconds/310f):1f;}}
+        void ConfirmTap(Item item,Shortcut link)
+        {
+            if(!Theme.Animate || (item!=Item.Tools && item!=Item.MoreShortcuts && (link==null || link.IsTool)))return;
+            tapped=item;tappedShortcut=link;
+            tapTime.Restart();hoverFrames.Start();
+        }
+        float AppPhase {get{return shelfTime.IsRunning?Strip.Ease(shelfTime.Elapsed.TotalSeconds):1f;}}
         Item previousHover=Item.None;
         void MoveHighlight(Item next)
         {
@@ -27,8 +47,14 @@ namespace HardwareBar
         {
             if(hoverTime.ElapsedMilliseconds>=155 || !Theme.Animate || !Visible)
             {
-                hoverTime.Reset();hoverFrames.Stop();previousHover=Item.None;
+                hoverTime.Reset();previousHover=Item.None;
             }
+            if(shelfTime.ElapsedMilliseconds>=235 || !Theme.Animate || !Visible)shelfTime.Reset();
+            if(tapTime.ElapsedMilliseconds>=310 || !Theme.Animate || !Visible)
+            {
+                tapTime.Reset();tapped=Item.None;tappedShortcut=null;
+            }
+            if(!hoverTime.IsRunning && !shelfTime.IsRunning && !tapTime.IsRunning)hoverFrames.Stop();
             Invalidate();
         }
         float HoverFraction {get{return hoverTime.IsRunning?TimerArt.Phase(hoverTime.ElapsedMilliseconds/155d):1f;}}
@@ -39,11 +65,12 @@ namespace HardwareBar
         readonly Timer transition=new Timer{Interval=16};
         readonly Stopwatch elapsedTransition=new Stopwatch();
         float slide;
+        double tileClock=Double.PositiveInfinity;
         bool fading;
         void PlayTransition(int direction,bool opening=false)
         {
             if(closed || !Visible || !Theme.Animate){FinishTransition();return;}
-            fading=opening;
+            fading=opening;tileClock=0;
             int shift=Theme.Current.Motion==2 && search==null?direction*10:0;
             slide=shift;
             if(opening || Theme.Current.Motion==1)Opacity=opening?.18:.78;
@@ -55,7 +82,9 @@ namespace HardwareBar
         void TransitionFrame(object sender,EventArgs args)
         {
             if(closed)return;
-            double fraction=elapsedTransition.Elapsed.TotalMilliseconds/(fading?165:140);
+            double duration=page==Item.Tools && Theme.Current.Motion==2?260:fading?165:140;
+            tileClock=elapsedTransition.Elapsed.TotalMilliseconds;
+            double fraction=tileClock/duration;
             if(fraction>=1 || !Theme.Animate || !Visible){FinishTransition();return;}
             double progress=1-Math.Pow(1-fraction,3);
             slide=fromSlide*(float)(1-progress);
@@ -65,7 +94,7 @@ namespace HardwareBar
         void FinishTransition()
         {
             if(!transition.Enabled && slide==0 && Opacity==1)return;
-            elapsedTransition.Reset();transition.Stop();
+            elapsedTransition.Reset();transition.Stop();tileClock=Double.PositiveInfinity;
             if(closed || IsDisposed)return;
             slide=0;Opacity=1;ApplyGlass();Invalidate();
         }

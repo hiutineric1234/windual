@@ -262,7 +262,7 @@ namespace HardwareBar
         TextBox search;
         List<Shortcut> apps;
         Shortcut firstResult;
-        static List<Shortcut> Applications()
+        internal static List<Shortcut> Applications(bool startOnly=false)
         {
             var entries=new List<Shortcut>();
             var seen=new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
@@ -270,8 +270,11 @@ namespace HardwareBar
             foreach(var folder in new[]{Environment.SpecialFolder.Programs,Environment.SpecialFolder.CommonPrograms,
                 Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.CommonDesktopDirectory})
             {
+                if(startOnly && (folder==Environment.SpecialFolder.DesktopDirectory ||
+                    folder==Environment.SpecialFolder.CommonDesktopDirectory))continue;
                 string path=Environment.GetFolderPath(folder);
-                if(!String.IsNullOrEmpty(path)) pending.Enqueue(path);
+                if(!String.IsNullOrEmpty(path) && (!startOnly || (path.Length>2 && path[1]==':' &&
+                    new DriveInfo(path.Substring(0,3)).DriveType==DriveType.Fixed))) pending.Enqueue(path);
             }
             while(pending.Count>0)
             {
@@ -297,7 +300,7 @@ namespace HardwareBar
             try
             {
                 string target=QuickLink.Normalize(app.Target);
-                Close();Host.Run(target);
+                Close();using(System.Diagnostics.Process.Start(QuickLink.Launch(target))){}
             }catch(Exception){message="That shortcut is unavailable.";Build();}
         }
         void SearchApps()

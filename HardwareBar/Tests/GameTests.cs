@@ -143,10 +143,10 @@ namespace HardwareBar
                     ()=>new Reading(),true,new System.Collections.Generic.List<Shortcut>(),IntPtr.Zero,tools))
                 {
                     f.Fixtures();f.Build();
-                    if(f.maxScroll!=0 || !a.Contains(f.Bounds))throw new Exception("Display scroll");
+                    if(!f.FitsTestPage() || !a.Contains(f.Bounds))throw new Exception("Display scroll");
                     f.ClickRow("Game + video");
                     f.dual=true;f.Build();
-                    if(f.title!="Game + video" || !f.gamePage || f.maxScroll!=0 || !a.Contains(f.Bounds))
+                    if(f.title!="Game + video" || !f.gamePage || !f.FitsTestPage() || !a.Contains(f.Bounds))
                         throw new Exception("Game panel navigation");
                     if(FrameRun.Available)
                     {
@@ -159,7 +159,7 @@ namespace HardwareBar
                     tools.Game.Normal=new FrameSample{Median=3.9,P99=14.8,Displayed=true};
                     tools.Game.Inset=new FrameSample{Median=4.3,P99=8.2,Displayed=true};
                     f.Build();
-                    if(f.maxScroll!=0 || !a.Contains(f.Bounds))throw new Exception("Results do not fit");
+                    if(!f.FitsTestPage() || !a.Contains(f.Bounds))throw new Exception("Results do not fit");
                     f.Picture(Path.Combine(path,"SampleGame"+(int)(100*scale)));
                 }
             }finally{Theme.Current=previous;}

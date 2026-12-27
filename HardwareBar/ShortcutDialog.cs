@@ -16,7 +16,7 @@ namespace HardwareBar
         readonly Font body, title;
         static readonly Color Ink=Color.FromArgb(240,246,255), Blue=Color.FromArgb(113,195,255),
             Muted=Color.FromArgb(176,196,219), Slate=Color.FromArgb(26,43,63);
-        const string Help="Choose a local item or paste a web URL such as https://example.com.";
+        const string Help="Choose an app, trusted script, file, folder or web address.";
 
         public ShortcutDialog(string initialLabel,string initialTarget,Point anchor)
         {
@@ -101,7 +101,7 @@ namespace HardwareBar
         void ChooseFile(object sender,EventArgs e)
         {
             using (var picker=new OpenFileDialog {
-                Title="Choose an app, file or shortcut", Filter="All files (*.*)|*.*|Apps and shortcuts|*.exe;*.lnk",
+                Title="Choose an app, script or file", Filter="Apps, scripts and files|*.*|Apps and shortcuts|*.exe;*.lnk|Scripts|*.ps1;*.cmd;*.bat;*.py",
                 DereferenceLinks=false, CheckFileExists=true, RestoreDirectory=true, Multiselect=false })
                 if (picker.ShowDialog(this)==DialogResult.OK) targetBox.Text=picker.FileName;
         }

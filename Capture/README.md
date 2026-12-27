@@ -1,12 +1,12 @@
 # Windual Capture
 
-Open the toolbar camera, choose a mode in the desktop **Capture** widget, or run `Capture\WindualCapture.exe` directly. Right-click the camera to show or remove the widget. Capture opens on demand. Closing the Windual manager leaves the current preview available. The selector appears on each display. The default mode is **Record video**. Use **Screenshot** for a still or **Record GIF** for an animation. Drag a rectangle on one display or click **Full screen** on that display. Press **Space** to move the controls out of the way. **Esc** or right-click cancels the selection.
+Open **Tools → Capture** on the bar, choose a mode in the desktop **Capture** widget, or run `Capture\WindualCapture.exe` directly. Right-click the **Capture** tile to show or remove the widget. Capture opens on demand. Closing the Windual manager leaves the current preview available. The selector appears on each display. The default mode is **Record video**. Use **Screenshot** for a still or **Record GIF** for an animation. Drag a rectangle on one display or click **Full screen** on that display. Press **Space** to move the controls out of the way. **Esc** or right-click cancels the selection.
 
 ![Capture bar on a sample chart with Record video, Screenshot and Record GIF](../docs/capture-modes.png)
 
 ## Keyboard and desktop access
 
-- **Keyboard** — Right-click the [Hardware Bar](../HardwareBar/README.md#capture-and-print-screen) camera, choose Windual under **Default camera action**, then open **Capture shortcut**. Choose **Print Screen**, **Ctrl + Print Screen** or **Off**. New installations start with this shortcut off. Hardware Bar must be running to receive it. If Windows or another app owns a shortcut, try the other combination.
+- **Keyboard** — In [Hardware Bar](../HardwareBar/README.md#capture-and-print-screen), open **Tools**, right-click **Capture**, choose Windual under **Default camera action**, then open **Capture shortcut**. Choose **Print Screen**, **Ctrl + Print Screen** or **Off**. New installations start with this shortcut off. Hardware Bar must be running to receive it. If Windows or another app owns a shortcut, try the other combination.
 - **Desktop** — In [Luma](../Luma/README.md#capture), open **Widgets → Tools → Capture → + Add**. The three buttons open **Screenshot**, **Record GIF** or **Record video** directly. This works independently of the toolbar camera provider.
 
 The desktop shows your latest result. If the widget is unavailable, Capture opens its own window on the selected display. Before a recording starts, the bar lets you change between MP4 and GIF without having to redraw the area.

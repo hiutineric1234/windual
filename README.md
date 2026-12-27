@@ -9,12 +9,21 @@ Open **Windual.exe** to manage everything. The [C# host](HardwareBar/README.md) 
 | Group apps, websites, files, folders and scripts | Dock the bar at the top, left or right of a display |
 | Drag, resize, fold or lock individual panels | Open display, sound and microphone controls on the same screen |
 | See CPU, GPU, memory, network, disk and drive data | Mark up screenshots, export GIFs or WebP stickers and record video with optional audio |
-| Rank apps by current resource use or visits | Pin tools including a timer, clipboard, calculator and currency converter |
+| Rank apps by current resource use or visits | Switch windows, pin apps and scripts, and see up to three suggestions |
+| Fit widgets on a smaller display when monitors change | Open Capture, Timer, Clipboard, Find app, Music and Calculator from one Tools button |
 | Show notifications from the apps you choose | Preview captures on the desktop, then copy, edit or save |
 | Reuse a copied picture or text from the desktop | Search the same clipboard history from the toolbar |
 | Control the selected player from **Now playing** | Choose a Windows media session or open local audio files |
 
 ![Example desktop widgets showing live charts, app rankings and playback controls](docs/widgets.png)
+
+## Apps and tools
+
+Click the four colored squares in the middle of the bar. Pick a tool or choose **Pin app or script**. Right-click a tile for its options. When an app opens, its icon appears on the bar. A number on the icon means you can choose between windows. A small star marks a suggestion based on visits this week.
+
+![Example of the Tools grid, live app buttons and suggested apps](docs/apps-and-tools.png)
+
+To try Windual in place of the Windows taskbar, right-click a blank part of the bar and choose **Hide Windows taskbar while running**. It starts off on a new installation. Press **Ctrl + Alt + Shift + T** to bring the Windows taskbar back, or run `WindualRecovery.exe`. Your Windows auto-hide preference still applies. See [app switching and taskbar recovery](HardwareBar/README.md#apps-and-tools).
 
 ## Build and run
 
@@ -27,7 +36,7 @@ Build.cmd
 Windual.exe
 ```
 
-The first build uses the pinned dependencies in `Luma/Cargo.lock` and `Capture/Cargo.lock`. Keep `Windual.exe` together with `Luma\Luma.exe` and `Capture\WindualCapture.exe` in the built folder layout. In a source checkout, **Windual.cmd** also builds any missing components before launching. **Build.cmd test** runs both Rust test suites and the toolbar checks.
+The first build uses the pinned dependencies in `Luma/Cargo.lock` and `Capture/Cargo.lock`. Keep `Windual.exe` together with `WindualRecovery.exe`, `Luma\Luma.exe` and `Capture\WindualCapture.exe` in the built folder layout. In a source checkout, **Windual.cmd** also builds any missing components before launching. **Build.cmd test** runs both Rust test suites and the toolbar checks.
 
 ## First use
 
@@ -39,10 +48,10 @@ The first build uses the pinned dependencies in `Luma/Cargo.lock` and `Capture/C
 - **Choose notifications** under **Widgets → Tools → Notifications → + Add**. Click **Apps** in the widget, allow notification access if prompted, then search and switch on individual senders. **Selected only** lists your choices. Text previews start off.
 - **Pin Capture** from **Widgets → Tools → Capture → + Add**. Choose **Screenshot**, **Record GIF** or **Record video**. Select a region on either monitor. For a recording, check the format on the bar and click **Record**. Click **Stop** to see the result in the widget.
 - **Redact a screenshot or GIF** from its desktop preview or press **R** in the editor. Drag a rectangle, check the result, then use **Copy** or **Save as**. See [redaction and margins](Capture/README.md#redact-before-sharing).
-- **Set a capture key** by right-clicking the toolbar camera and choosing **Capture shortcut → Print Screen** or **Ctrl + Print Screen**. This is optional. The key and the camera open the same selector with MP4 first. See [Capture](Capture/README.md) for audio options and sticker export.
+- **Set a capture key** by opening **Tools**, right-clicking **Capture** and choosing **Capture shortcut → Print Screen** or **Ctrl + Print Screen**. This is optional. The key and the camera open the same selector with MP4 first. See [Capture](Capture/README.md) for audio options and sticker export.
 - **Choose music** by clicking the title or cover inside **Now playing**. Use the toolbar's Music panel to select a source. Playback controls depend on the source.
 - **Share clipboard history** under **Widgets → Tools → Clipboard → + Add**. History starts off. Choose whether to remember text only or include pictures. Click an entry to copy, then press Ctrl + V in your destination. See [clipboard controls and privacy](Luma/README.md#clipboard).
-- **Pause clipboard history** with **Pause 10m** on the desktop widget, **Pause 10 min** in the toolbar panel or a right-click on the bar's Clipboard icon. This hides previous entries and skips new copies in Windual. The Windows clipboard still works. Select **Resume now** to finish early.
+- **Pause clipboard history** with **Pause 10m** on the desktop widget, **Pause 10 min** in the toolbar panel or a right-click on **Clipboard** in **Tools**. This hides previous entries and skips new copies in Windual. The Windows clipboard still works. Select **Resume now** to finish early.
 - **Close the manager** with **×** and keep the toolbar and widgets running. Use **Settings → Exit Windual** to close both. Before rebuilding, save anything you want to keep in Capture and close it separately.
 
 ![Windual widget manager with Tools selected](docs/tools.png)

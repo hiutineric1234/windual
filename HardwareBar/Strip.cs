@@ -10,7 +10,7 @@ namespace HardwareBar
 {
     internal enum Item { Grip, Net, Disk, Ram, Cpu, Gpu, Vram, Heat, Fan, Divider, Bluetooth, Wifi,
                          Display, Sound, Eject, Input, Search, Quick, Date, Microphone, Actions, Clips, Countdown, Appearance, Music, Calculator, None, TopApps,
-                         Screenshot, AddShortcut, MoreShortcuts, FirstPin=100 }
+                         Screenshot, AddShortcut, MoreShortcuts, Tools, FirstPin=100 }
     internal sealed class Reading
     {
         internal GpuShare[] AppGpu;
@@ -56,7 +56,8 @@ namespace HardwareBar
                 case Item.Input: return "Switch input language";
                 case Item.Search: return "Search apps and shortcuts";
                 case Item.Screenshot: return "Take a screenshot   ·   Win + Shift + S";
-                case Item.AddShortcut: return "Add a tool, app, file, folder or website";
+                case Item.Tools: return "Tools   ·   Capture, timer, clipboard, search, music and calculator";
+                case Item.AddShortcut: return "Add a tool, app, script, file, folder or website";
                 case Item.MoreShortcuts: return "More shortcuts";
                 case Item.Quick: return "Toolbar settings";
                 case Item.Date: return DateTime.Now.ToLongDateString()+"\nCalendar";
@@ -74,6 +75,7 @@ namespace HardwareBar
         public int Width, LogicalHeight;
         public readonly bool Docked, Vertical, ShowSeconds;
         readonly IList<Shortcut> pins;
+        internal readonly bool GroupTools;
         public int VisiblePins { get; private set; }
         public const int SideWidth=96, TopHeight=42;
         public static Color Base {get{return Theme.Surface;}}
@@ -84,9 +86,9 @@ namespace HardwareBar
         static readonly bool Chinese=CultureInfo.CurrentCulture.TwoLetterISOLanguageName=="zh";
 
         public Strip(HashSet<Item> hidden, bool seconds=true, BarEdge edge=BarEdge.Top, int length=0,
-                     BarAlignment alignment=BarAlignment.Split,IList<Shortcut> shortcuts=null)
+                     BarAlignment alignment=BarAlignment.Split,IList<Shortcut> shortcuts=null,bool groupTools=false)
         {
-            pins=shortcuts;edgeMode=edge;
+            pins=shortcuts;edgeMode=edge;GroupTools=groupTools;
             ShowSeconds=seconds;
             Docked=length>0;
             Vertical=Docked && edge!=BarEdge.Top;
@@ -99,11 +101,13 @@ namespace HardwareBar
                 if(!Docked || VisiblePins==0 || (Vertical?LogicalHeight:Width)<=length)break;
                 VisiblePins--;
             }
+            IdentifyApps();
         }
         int PinSize(int index)
         {
             Item tool=pins[index].Tool;
             if(!Vertical && tool==Item.Countdown)return 76;
+            if(tool==Item.None && Docked)return Vertical?52:46;
             return Docked?41:36;
         }
         void Standard(Item kind,int size,ref int pos,bool[] placed)
@@ -146,11 +150,19 @@ namespace HardwareBar
             int split=Cells.Count, slot=Docked?41:36;
             bool camera=!hidden.Contains(Item.Screenshot),plus=!hidden.Contains(Item.AddShortcut);
             int group=0;
-            if(camera)Add(Item.Screenshot,slot,ref group);
+            if(GroupTools)Add(Item.Tools,Docked?(Vertical?54:46):38,ref group);
+            else if(camera)Add(Item.Screenshot,slot,ref group);
+            int section=GroupTools?-1:0;
             for(int k=0;k<VisiblePins;k++)
-                if(!placed[k])Add((Item)((int)Item.FirstPin+k),PinSize(k),ref group);
+                if(!placed[k])
+                {
+                    int part=AppShelf.Section(pins[k]);
+                    if(group>0 && part!=section)Add(Item.Divider,14,ref group);
+                    section=part;
+                    Add((Item)((int)Item.FirstPin+k),PinSize(k),ref group);
+                }
             if(n>VisiblePins)Add(Item.MoreShortcuts,slot,ref group);
-            if(plus)Add(Item.AddShortcut,slot,ref group);
+            if(!GroupTools && plus)Add(Item.AddShortcut,slot,ref group);
             int insert=group==0?0:group+14;
             int extra=Math.Max(0,length-pos-pad-insert);
             int space=Vertical||alignment==BarAlignment.Split?extra:0;
@@ -186,9 +198,14 @@ namespace HardwareBar
                 : new Cell{Kind=kind,X=pos,W=w,H=LogicalHeight});
             pos+=w;
         }
-        public Item Hit(float x,float y=19)
+        public Item Hit(float x,float y=19,float progress=1)
         {
-            foreach(var c in Cells) if (x>=c.X && x<c.X+c.W && y>=c.Y && y<c.Y+c.H) return c.Kind;
+            foreach(var c in Cells)
+            {
+                float delta=Travel(c,progress);
+                float left=c.X+(Vertical?0:delta),top=c.Y+(Vertical?delta:0);
+                if(x>=left && x<left+c.W && y>=top && y<top+c.H)return c.Kind;
+            }
             return Docked?Item.None:Item.Grip;
         }
         public string TimeLabel(DateTime now)
@@ -370,21 +387,23 @@ namespace HardwareBar
             }
         }
         public void Draw(Graphics g,Reading d,float scale,Item hover,Countdown timer=null,
-            Item prior=Item.None,float fraction=1f,Item pressed=Item.None,Func<Item,bool> opened=null,bool glassBuffer=false,bool clipPaused=false)
+            Item prior=Item.None,float fraction=1f,Item pressed=Item.None,Func<Item,bool> opened=null,bool glassBuffer=false,bool clipPaused=false,
+            float appPhase=1f,Item tapped=Item.None,float tapPhase=1f)
         {
             if(!glassBuffer)g.Clear(Base);
             var initial=g.Save();
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             g.ScaleTransform(scale,scale);
-            DrawSurface(g,glassBuffer);
+            DrawSurface(g,glassBuffer,appPhase);
             foreach(var cell in Cells)
             {
-                if(!g.IsVisible(cell.X,cell.Y,cell.W,cell.H))continue;
-                var s=g.Save(); g.TranslateTransform(cell.X,cell.Y);
+                if(appPhase>=1 && !g.IsVisible(cell.X,cell.Y,cell.W,cell.H))continue;
+                float travel=Travel(cell,appPhase);
+                var s=g.Save(); g.TranslateTransform(cell.X+(Vertical?0:travel),cell.Y+(Vertical?travel:0));
                 Item i=cell.Kind;
                 int index=(int)i-(int)Item.FirstPin;
-                if(index>=0 && index<pins.Count && pins[index].IsTool)i=pins[index].Tool;
+                if(index>=0 && pins!=null && index<pins.Count && pins[index].IsTool)i=pins[index].Tool;
                 if(i==Item.Countdown && timer!=null && timer.Active)
                 {
                     Color color=timer.State==Countdown.Stage.Paused?Sub:Blue;
@@ -413,6 +432,11 @@ namespace HardwareBar
                 float amount=cell.Kind==hover?fraction:cell.Kind==prior?1f-fraction:0;
                 bool held=cell.Kind==pressed;
                 bool active=opened!=null && i!=Item.Divider && opened(i);
+                if(i==Item.Tools || i==Item.MoreShortcuts || i>=Item.FirstPin)
+                {
+                    ShelfButton(g,cell,i,amount,active,held,timer,clipPaused,appPhase,i==tapped && !held?tapPhase:1f);
+                    g.Restore(s);continue;
+                }
                 Highlight(g,cell,amount,active,held);
                 if(i!=Item.Divider) g.TranslateTransform(0,(cell.H-Height)/2f);
                 if(Vertical && i<Item.Divider)
@@ -474,6 +498,7 @@ namespace HardwareBar
                 }
                 g.Restore(s);
             }
+            DrawActiveMark(g,appPhase);
             if(!Docked)
                 using(var edge=Stroke(Color.FromArgb(54,70,89),1))
                 using(var border=Round(.5f,.5f,Width-1,Height-1,Theme.Current.Rounded?9:1)) g.DrawPath(edge,border);

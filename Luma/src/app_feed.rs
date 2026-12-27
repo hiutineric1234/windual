@@ -12,6 +12,8 @@ use windows::Win32::{
 };
 pub const START: isize = 0x600;
 pub const STOP: isize = 0x601;
+pub const SUGGEST: isize = 0x610;
+const FREQUENT: usize = 0x57444631; // WDF1
 const DATA: usize = 0x57444131; // WDA1
 const LEASE: Duration = Duration::from_secs(5);
 
@@ -60,6 +62,76 @@ impl Subscriber {
                 None,
             );
         }
+    }
+}
+
+// A request is posted by Windual. Respond only to the verified sibling.
+// No paths, window captions, counters or command lines cross this boundary.
+fn suggestions(names: &[String]) -> Vec<u8> {
+    let mut bytes = vec![0u8];
+    for name in names {
+        if name.trim().is_empty()
+            || name.len() > 480
+            || name
+                .chars()
+                .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
+            || name == "."
+            || name == ".."
+        {
+            continue;
+        }
+        bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        bytes.extend_from_slice(name.as_bytes());
+        bytes[0] += 1;
+        if bytes[0] == 16 {
+            break;
+        }
+    }
+    bytes
+}
+
+pub fn send_suggestions(desktop: HWND, host: HWND, names: &[String]) {
+    if suite::host() != Some(host) {
+        return;
+    }
+    let mut bytes = suggestions(names);
+    let data = COPYDATASTRUCT {
+        dwData: FREQUENT,
+        cbData: bytes.len() as u32,
+        lpData: bytes.as_mut_ptr().cast(),
+    };
+    unsafe {
+        let _ = SendMessageTimeoutW(
+            host,
+            WM_COPYDATA,
+            WPARAM(desktop.0 as usize),
+            LPARAM(std::ptr::from_ref(&data) as isize),
+            SMTO_BLOCK | SMTO_ABORTIFHUNG,
+            100,
+            None,
+        );
+    }
+}
+
+#[test]
+fn suggestions_share_only_short_names() {
+    let names = vec![
+        "editor".into(),
+        r"C:\bad.exe".into(),
+        "apps/test".into(),
+        "bad\ninput".into(),
+        "not:an:app".into(),
+        "瀏覽器".into(),
+        "a".repeat(481),
+    ];
+    let b = suggestions(&names);
+    assert_eq!(b[0], 2);
+    assert_eq!(&b[1..9], b"\x06\x00editor");
+    assert_eq!(&b[11..], "瀏覽器".as_bytes());
+    assert_eq!(suggestions(&[]), vec![0]);
+    assert_eq!(suggestions(&vec!["item".into(); 50])[0], 16);
+    if let Some(path) = std::env::var_os("WINDUAL_SUGGESTIONS_TEST_OUTPUT") {
+        std::fs::write(path, &b).unwrap();
     }
 }
 

@@ -14,6 +14,7 @@ namespace HardwareBar
         readonly ToolTip tip=new ToolTip { InitialDelay=400, ReshowDelay=180, AutoPopDelay=7500, ShowAlways=true };
         Item hover=Item.None;
         Item pressed=Item.None;
+        Shortcut pressedButton;
         public Screen Target {get;private set;}
         public float Factor {get;private set;}
         internal bool Reserved { get { return shell.Registered; } }
@@ -49,7 +50,12 @@ namespace HardwareBar
         float ScaleFor(Screen screen)
         {
             float scale=Host.DpiScale(screen)*app.Config.Zoom/100f;
-            return Math.Min(scale,(screen.WorkingArea.Width-2*(int)Math.Round(6*scale))/(float)layout.Width);
+            return FitFloating(scale,screen.WorkingArea.Width,layout.Width);
+        }
+        internal static float FitFloating(float scale,int available,int width)
+        {
+            int space=Math.Max(1,available-2*(int)Math.Round(6*scale));
+            return Math.Min(scale,space/(float)width);
         }
         public void Attach(bool enable)
         {
@@ -72,7 +78,7 @@ namespace HardwareBar
                 if(cfg.FullWidth)
                 {
                     var r=Target.Bounds;
-                    var minimum=new Strip(cfg.Hidden,cfg.ShowSeconds,cfg.Edge,1,cfg.Alignment,app.Pins);
+                    var minimum=new Strip(cfg.Hidden,cfg.ShowSeconds,cfg.Edge,1,cfg.Alignment,app.Buttons,cfg.GroupTools);
                     bool side=minimum.Vertical;
                     float zoom=Host.DpiScale(Target)*cfg.Zoom/100f;
                     Factor=Math.Min(zoom,side?r.Height/(float)minimum.LogicalHeight:r.Width/(float)minimum.Width);
@@ -83,20 +89,48 @@ namespace HardwareBar
                     else { if(cfg.Edge==BarEdge.Right)r.X=r.Right-thickness; r.Width=thickness; }
                     int span=side?r.Height:r.Width;
                     Factor=Math.Min(Factor,span/(float)(side?minimum.LogicalHeight:minimum.Width));
-                    layout=new Strip(cfg.Hidden,cfg.ShowSeconds,cfg.Edge,(int)Math.Round(span/Factor),cfg.Alignment,app.Pins);
+                    layout=new Strip(cfg.Hidden,cfg.ShowSeconds,cfg.Edge,(int)Math.Round(span/Factor),cfg.Alignment,app.Buttons,cfg.GroupTools);
                     if(Region!=null) { var old=Region;Region=null;old.Dispose(); }
                     if(Bounds!=r)Bounds=r;
                 }
                 else
                 {
                     shell.Release();
-                    layout=new Strip(cfg.Hidden,cfg.ShowSeconds,shortcuts:app.Pins);
+                    layout=new Strip(cfg.Hidden,cfg.ShowSeconds,shortcuts:app.Buttons,groupTools:cfg.GroupTools);
                     PlaceFloating();
                 }
                 if(TopMost!=cfg.OnTop) TopMost=cfg.OnTop;
                 Invalidate();
             }
             finally {placing=false;}
+        }
+        internal void RefreshApps()
+        {
+            if(placing || Disposing || IsDisposed)return;
+            var cfg=app.Config;
+            var previous=layout;
+            if(cfg.FullWidth)
+            {
+                int span=cfg.Edge==BarEdge.Top?Width:Height;
+                layout=new Strip(cfg.Hidden,cfg.ShowSeconds,cfg.Edge,
+                    (int)Math.Round(span/Factor),cfg.Alignment,app.Buttons,cfg.GroupTools);
+                if((layout.Vertical?layout.LogicalHeight:layout.Width)>Math.Round(span/Factor))
+                {Place();return;}
+            }
+            else
+            {
+                layout=new Strip(cfg.Hidden,cfg.ShowSeconds,shortcuts:app.Buttons,groupTools:cfg.GroupTools);
+                if(!dragging)PlaceFloating();
+            }
+            if(Visible && Theme.Current.Motion==2 && Theme.Animate && layout.StartFrom(previous))
+            {
+                shelfTime.Restart();hoverFrames.Start();
+            }
+            if(hover>=Item.FirstPin || hover==Item.MoreShortcuts)
+            {
+                tip.SetToolTip(this,null);hover=previousHover=Item.None;
+            }
+            Invalidate();
         }
         void PlaceFloating()
         {
@@ -130,7 +164,7 @@ namespace HardwareBar
         {
             glass.Draw(e.Graphics,ClientSize,Visible,(g,alpha)=>
                 layout.Draw(g,app.Current,Factor,hover,app.Features.Timer,
-                    previousHover,HoverFraction,pressed,item=>app.PanelOpen(this,item),alpha,app.Features.Clips.Paused));
+                    previousHover,HoverFraction,pressed,item=>app.PanelOpen(this,item),alpha,app.Features.Clips.Paused,AppPhase,Tapped,TapPhase));
         }
         protected override void WndProc(ref Message m)
         {
@@ -150,10 +184,12 @@ namespace HardwareBar
             base.WndProc(ref m);
             if(m.Msg==0x47 || m.Msg==6) shell.Notify(m.Msg);
         }
-        Item Hit(Point p){return layout.Hit(p.X/Factor,p.Y/Factor);}
+        Item Hit(Point p){return layout.Hit(p.X/Factor,p.Y/Factor,AppPhase);}
         internal Item FindButton(Item item)
         {
-            int index=app.Pins.FindIndex(s=>s.Tool==item);
+            if(layout.GroupTools && (item==Item.Screenshot || item==Item.AddShortcut || ToolPicker.Find(item)!=null))
+                return Item.Tools;
+            int index=app.Buttons.FindIndex(s=>s.Tool==item);
             if(index>=0)return index<layout.VisiblePins?(Item)((int)Item.FirstPin+index):Item.MoreShortcuts;
             return layout.Cells.Exists(c=>c.Kind==item)?item:Item.AddShortcut;
         }
@@ -198,6 +234,11 @@ namespace HardwareBar
                 var pin=app.LinkFor(hit);
                 string text=pin!=null?pin.Label+(pin.IsTool?"   ·   Right-click to move or remove":"   ·   Right-click to edit"):
                     app.Current.Tip(grip?Item.Grip:hit);
+                if(pin!=null && pin.App!=null)text=pin.Label+"   ·   "+pin.App.Detail;
+                if(pin!=null && pin.Script)text=pin.Label+"   ·   Run script";
+                if(hit==Item.Tools && app.Features.Timer.Active)text="Tools   ·   "+app.Features.Timer.Status;
+                if(hit==Item.MoreShortcuts)text=layout.ActiveOverflow==null?"More apps and shortcuts":
+                    layout.ActiveOverflow.Label+"   ·   Active   ·   More apps and shortcuts";
                 if(hit==Item.Screenshot)text=app.Config.WindualCapture?
                     (Windual.CaptureAvailable?"Video, screenshot or GIF   ·   Right-click for options":"Screenshot or GIF   ·   Right-click for options"):app.Config.UsePicPick?
                     "PicPick   ·   Right-click for options":"Snipping Tool   ·   Right-click for options";
@@ -216,7 +257,7 @@ namespace HardwareBar
         protected override void OnMouseDown(MouseEventArgs e)
         {
             Item i=Hit(e.Location);
-            if(e.Button==MouseButtons.Left){pressed=i;Invalidate();}
+            if(e.Button==MouseButtons.Left){pressed=i;pressedButton=app.LinkFor(i);Invalidate();}
             if(!layout.Docked && e.Button==MouseButtons.Left && (i==Item.Grip || i==Item.Divider))
             {
                 app.ClosePanel();
@@ -246,8 +287,8 @@ namespace HardwareBar
                 app.SavePositions();
                 return;
             }
-            var started=pressed;
-            if(e.Button==MouseButtons.Left){pressed=Item.None;Invalidate();}
+            var started=pressed;var chosen=pressedButton;
+            if(e.Button==MouseButtons.Left){pressed=Item.None;pressedButton=null;Invalidate();}
             if(!ClientRectangle.Contains(e.Location))return;
             tip.Hide(this);
             Item item=Hit(e.Location);
@@ -265,9 +306,10 @@ namespace HardwareBar
                 return;
             }
             if(e.Button!=MouseButtons.Left)return;
-            if(started!=item)return;
+            if(started!=item || chosen!=pin)return;
+            ConfirmTap(item,pin);
             if(item==Item.Quick){app.ShowMenu(PointToScreen(e.Location));return;}
-            if((item>Item.Grip && item<Item.None && item!=Item.Divider) || item==Item.AddShortcut || (pin!=null && pin.IsTool))
+            if((item>Item.Grip && item<Item.None && item!=Item.Divider) || item==Item.Tools || item==Item.AddShortcut || (pin!=null && pin.IsTool))
             {
                 app.OpenPanel(this,pin==null?item:pin.Tool,AnchorFor(item));
                 return;
@@ -275,7 +317,7 @@ namespace HardwareBar
             app.ClosePanel();
             if(pin!=null)app.OpenLink(pin,Cursor.Position);
             else if(item==Item.Screenshot)app.Camera(Target);
-            else if(item==Item.MoreShortcuts)app.ShowMore(Cursor.Position,layout.VisiblePins);
+            else if(item==Item.MoreShortcuts)app.ShowMore(this,layout.VisiblePins);
         }
         protected override void OnMouseWheel(MouseEventArgs e)
         {

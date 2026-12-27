@@ -18,5 +18,7 @@ try {
     } else {
         & $compiler @common /target:winexe /out:HardwareBar.exe *.cs
         if ($LASTEXITCODE -ne 0) { throw 'Build failed. Exit Hardware Bar before rebuilding.' }
+        & $compiler /nologo /platform:x64 /optimize+ /warnaserror /codepage:65001 /r:System.Windows.Forms.dll /win32icon:HardwareBar.ico /target:winexe /out:..\WindualRecovery.exe WindowsTaskbar.cs Recovery\Main.cs
+        if ($LASTEXITCODE -ne 0) { throw 'Recovery helper build failed.' }
     }
 } finally { Pop-Location }

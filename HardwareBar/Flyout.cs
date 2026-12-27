@@ -46,7 +46,7 @@ namespace HardwareBar
         {
             public Rectangle Rect;
             public Action<Graphics,Rectangle,bool> Draw;
-            public Action<Point> Click;
+            public Action<Point> Click,Options;
             public Action<int,bool> Drag;
             public bool Fixed;
             public int DragTop=30,DragBottom=int.MaxValue;
@@ -60,9 +60,10 @@ namespace HardwareBar
         int Px(int value) {return (int)Math.Round(value*scale);}
         Point Logical(Point p){return new Point((int)Math.Floor(p.X/scale),(int)Math.Floor(p.Y/scale));}
         public Flyout(PanelAnchor source,Item item,Func<Reading> sample,bool showSeconds,
-                      List<Shortcut> shortcuts,IntPtr previous,BarTools tools=null)
+                      List<Shortcut> shortcuts,IntPtr previous,BarTools tools=null,AppPicker picker=null)
         {
             features=tools??new BarTools(new Settings());
+            choices=picker;
             anchor=source;scale=source.Scale;page=item;current=sample;seconds=showSeconds;
             foreground=previous;pins=shortcuts;
             AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.Manual;
@@ -71,7 +72,7 @@ namespace HardwareBar
             ticker.Tick+=delegate { if(down==null && !closed && Visible && !moving) Pulse(); };
             meterTimer.Tick+=delegate {if(!closed)MeterTick();};
             dialFrames.Tick+=AnimateDial;
-            transition.Tick+=TransitionFrame;
+            transition.Tick+=TransitionFrame;SetupTools();
             features.Clips.Changed+=ClipsUpdated;
             SetupMusic();features.Exchange.Changed+=RatesChanged;
             Build();
@@ -116,12 +117,14 @@ namespace HardwareBar
         protected override void Dispose(bool disposing)
         {
             closed=true;
-            if(disposing){glass.Dispose();transition.Dispose();features.Exchange.Changed-=RatesChanged;CloseMusic();dialFrames.Dispose();features.Clips.Changed-=ClipsUpdated;meterTimer.Dispose();ticker.Dispose();tip.Dispose();}
+            if(disposing){glass.Dispose();transition.Dispose();toolFrames.Dispose();features.Exchange.Changed-=RatesChanged;CloseMusic();dialFrames.Dispose();features.Clips.Changed-=ClipsUpdated;meterTimer.Dispose();ticker.Dispose();tip.Dispose();}
             base.Dispose(disposing);
         }
         protected override bool ProcessCmdKey(ref Message msg,Keys key)
         {
             if(key==Keys.Escape){Close();return true;}
+            if(page==Item.Tools && ToolKey(key))return true;
+            if(page==Item.MoreShortcuts && ChooseKey(key))return true;
             if(page==Item.Calculator && CalculatorInput(key))return true;
             if(key==(Keys.Alt|Keys.Left) && history.Count>0){Back();return true;}
             if(key==Keys.F5){Reload();return true;}
@@ -146,7 +149,7 @@ namespace HardwareBar
         void SwitchTo(Item next)
         {
             if(page==Item.TopApps){appSampler=null;appUsage=null;}
-            confirmClip=-1;page=next;offset=0;message=null;busy=false;refreshing=false;generation++;ticks=0;
+            confirmClip=-1;toolFocus=-1;page=next;offset=0;message=null;busy=false;refreshing=false;generation++;ticks=0;
             if(search!=null){search.Dispose();search=null;}
             Build();Fetch();
             if(search!=null)search.Focus();
@@ -196,12 +199,14 @@ namespace HardwareBar
                 case Item.Appearance: AppearancePage();break;
                 case Item.Clips: ClipboardPage();break;
                 case Item.AddShortcut: AddToBar();break;
+                case Item.Tools: ToolsPage();break;
+                case Item.MoreShortcuts: PickerPage();break;
                 default: Statistics();break;
             }
             if(Text!=title)Text=title;
             if(history.Count>0) HeadButton(10,"\uE72B",Back,"Back");
             if(Refreshable)HeadButton(W-113,"\uE72C",Reload,"Refresh");
-            HeadButton(W-79,Pinned?"\uE77A":"\uE718",TogglePin,Pinned?"Unpin panel":"Pin panel");
+            if(choices==null)HeadButton(W-79,Pinned?"\uE77A":"\uE718",TogglePin,Pinned?"Unpin panel":"Pin panel");
             HeadButton(W-45,"\uE8BB",Close,"Close");
             int height=Math.Min(600,y+10);
             var pos=anchor.Fit(Px(W),Px(height));
@@ -222,9 +227,24 @@ namespace HardwareBar
         }
         bool Refreshable {get{return page==Item.Sound || page==Item.Display || page==Item.Wifi || page==Item.Bluetooth ||
             page==Item.Eject;}}
+        internal void PinPanel()
+        {
+            if(closed || Pinned)return;
+            TogglePin();Build();
+        }
         void TogglePin()
         {
             Pinned=!Pinned;
+            // A tool pinned from inside the grid becomes an independent panel.
+            // The grid can then open another tool without reusing this panel.
+            if(Pinned && SourceItem==Item.Tools && page!=Item.Tools && history.Contains(Item.Tools))
+            {
+                var stack=history.ToArray();
+                int root=Array.IndexOf(stack,Item.Tools);
+                SourceItem=root==0?page:stack[root-1];
+                history.Clear();
+                for(int i=root-2;i>=0;i--)history.Push(stack[i]);
+            }
             fixedPosition=Pinned?(Point?)Location:null;
             features.Feedback(Pinned?FeedbackCue.Pin:FeedbackCue.Back);
         }
@@ -428,7 +448,7 @@ namespace HardwareBar
         void Over(Part part)
         {
             if(hover==part)return;
-            hover=part;
+            HoverTool(hover,part);hover=part;
             Cursor=part!=null && (part.Click!=null || part.Drag!=null)?Cursors.Hand:Cursors.Default;
             string hint=part==null?null:part.Hint;
             if(tip.GetToolTip(this)!=(hint??""))tip.SetToolTip(this,hint);
@@ -486,6 +506,15 @@ namespace HardwareBar
         protected override void OnMouseUp(MouseEventArgs e)
         {
             if(moving){moving=false;Capture=false;Build();return;}
+            if(e.Button==MouseButtons.Right && down==null)
+            {
+                var hit=Hit(Logical(e.Location));
+                if(hit!=null && hit.Options!=null){
+                    tip.Hide(this);
+                    hit.Options(PointToScreen(e.Location));
+                }
+                return;
+            }
             if(down==null || e.Button!=MouseButtons.Left)return;
             Part part=down;down=null;Capture=false;
             var p=Logical(e.Location);var local=Local(p,part);
