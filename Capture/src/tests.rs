@@ -71,6 +71,113 @@ fn sample(p: &mut Canvas) -> Image {
     }
 }
 #[test]
+fn redaction_editor_limits_output_until_the_selection_is_finished() {
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+    }
+    let mut c = Canvas::new().unwrap();
+    c.begin(652, 316, 96.).unwrap();
+    c.gradient(rect(0., 0., 652., 316.), 0., 0xffeff3fa, 0xfff7faff);
+    c.label(
+        rect(34., 19., 560., 45.),
+        "Support request",
+        26.,
+        675,
+        0xff192442,
+        0,
+    );
+    c.label(
+        rect(34., 60., 566., 24.),
+        "Display setup   /   Case WD-0214",
+        15.,
+        510,
+        0xff626984,
+        0,
+    );
+    for (i, (key, value)) in [
+        ("Contact", "sample@example.org"),
+        ("Device", "Desktop PC"),
+        ("Display", "3840 × 2160   ·   150%"),
+        ("Reference", "WD-31415926"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = 101. + i as f32 * 48.;
+        c.line(34., y, 618., y, 0xffd4dcec, 1.);
+        c.label(rect(35., y, 170., 48.), key, 16., 520, 0xff56647e, 0);
+        c.label(rect(228., y, 352., 48.), value, 17., 605, 0xff26324b, 0);
+    }
+    c.finish().unwrap();
+    let demo = Image {
+        w: 652,
+        h: 316,
+        pixels: c.pixels().to_vec(),
+    };
+    let mut e = Editor::new(Document::still(73, demo)).unwrap();
+    e.key_action(Action::Tool(Tool::Redact));
+    assert!(e.export_guard().is_some());
+    for (w, h, dpi) in [(844, 472, 1.), (940, 590, 1.5), (1000, 560, 1.)] {
+        e.set_display_scale(dpi);
+        c.begin((w as f32 * dpi) as i32, (h as f32 * dpi) as i32, 96. * dpi)
+            .unwrap();
+        e.draw(&c, w as f32, h as f32).unwrap();
+        c.finish().unwrap();
+        for (r, a) in &e.ui.hits {
+            assert_eq!(e.ui.hit(r.cx(), r.cy()), Some(*a));
+            assert!(r.x >= 0. && r.r() <= w as f32 && r.b() <= h as f32);
+        }
+        for pad in [0, 4, 8] {
+            assert!(e.ui.hits.iter().any(|(_, a)| *a == Action::Padding(pad)));
+        }
+        assert!(!e
+            .ui
+            .hits
+            .iter()
+            .any(|(_, a)| matches!(a, Action::Color(_) | Action::Weight)));
+    }
+    let v = e.image;
+    e.down((v.x + 30.2, v.y + 12.4), false);
+    e.up((v.x + 30.2, v.y + 12.4));
+    assert!(e.export_guard().is_some() && e.doc.redactions() == 0);
+    for (i, (x, y)) in [(428., 125.), (373., 269.)].into_iter().enumerate() {
+        e.down((v.x + x, v.y + y + 10.), false);
+        let finish = (v.x + 228., v.y + y - 10.);
+        e.moving(finish);
+        assert!(e.export_guard().is_some());
+        e.up(finish);
+        assert!(e.export_guard().is_none());
+        assert_eq!(e.doc.redactions(), i + 1);
+    }
+    let flat = e.doc.rendered(0).unwrap();
+    for (x, y) in [(224, 111), (431, 138), (228, 269)] {
+        let i = (y * 652 + x) * 4;
+        assert_eq!(&flat.pixels[i..i + 4], &[26, 18, 18, 255]);
+    }
+    for (w, h) in [(844, 472), (1000, 560)] {
+        c.begin(w, h, 96.).unwrap();
+        e.draw(&c, w as f32, h as f32).unwrap();
+        c.finish().unwrap();
+        if let Some(dir) = std::env::var_os("CAPTURE_SAMPLE_RENDER") {
+            c.dump(&std::path::PathBuf::from(dir).join(format!("redact-{w}.bmp")))
+                .unwrap();
+        }
+    }
+    e.key_action(Action::Padding(8));
+    e.key_action(Action::Undo);
+    assert_eq!(e.doc.redactions(), 1);
+    e.key_action(Action::Undo);
+    assert!(e.export_guard().is_some());
+    e.key_action(Action::Redo);
+    e.key_action(Action::Redo);
+    assert_eq!(e.doc.redactions(), 2);
+    assert!(flat.pixels == e.doc.rendered(0).unwrap().pixels);
+    drop(c);
+    unsafe {
+        CoUninitialize();
+    }
+}
+#[test]
 fn editor_and_capture_strip_use_only_fixtures() {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();

@@ -23,7 +23,7 @@ GPU readings depend on the driver. Load represents the busiest engine on the sel
 Use **+** beside the camera. Select a tool to add it, then click its icon to open it. Select **Added** to remove it. The tool stays removed when you restart. Adding Clipboard never starts clipboard collection.
 
 - **Screenshot** opens the [Windual capture bar](#capture-and-print-screen). Right-click the camera for individual modes, the open preview, the keyboard shortcut and alternate capture tools.
-- **Clipboard history** starts off. Enable text or text and pictures in either the toolbar or the [Clipboard widget](../Luma/README.md#clipboard). They share a single list of up to 20 new copies in memory, with a 48 MiB data limit. Type to search visible text, click an entry to copy, then paste with Ctrl + V. The × removes an entry. **Hide text** masks all text previews. The list clears on lock, exit or disabling history. Windows clipboard history is independent. Password detection can miss unmarked browser copies.
+- **Clipboard history** starts off. Enable text or text and pictures in either the toolbar or the [Clipboard widget](../Luma/README.md#clipboard). They share a single list of up to 20 new copies in memory, with a 48 MiB data limit. Type to search visible text, click an entry to copy, then paste with Ctrl + V. The × removes an entry. Choose **Pause 10 min** to temporarily hide earlier entries and skip new text and pictures. The Clipboard icon shows a pause badge. Right-click it to pause or resume. **Hide text** masks all text previews while continuing to collect entries. The list clears on lock, exit or disabling history. Windows clipboard history is independent. Password detection can miss unmarked browser copies.
 - **Find an app** searches app and file shortcuts, including the Start menu and desktop. Enter launches the first result.
 - To pin your own shortcut, use **+ → App, file, folder or website**. You can also drag files or folders onto the bar. Right-click a shortcut to edit, move or unpin it. Unpinning leaves the original file intact.
 - **Position shortcut** moves an icon to a different spot. Pick **Shortcuts** to return it beside the camera. It appears in only one place. Extra icons go into **…** when space runs out.
@@ -37,7 +37,7 @@ To open the same selector from another app, right-click the camera and choose **
 
 ![Windual Capture with MP4 selected](../docs/capture-modes.png)
 
-Select an area on either monitor. MP4 and GIF wait for **Record**. For MP4, select **Silent**, **System audio**, **Microphone** or **Both**. Click **Stop** to preview. Choose **Save as** to keep a video before you replace the preview. Pin **Luma → Widgets → Tools → Capture → + Add** to preview the result. The [Capture guide](../Capture/README.md) covers editing, stickers and recording limits.
+Select an area on either monitor. MP4 and GIF wait for **Record**. For MP4, select **Silent**, **System audio**, **Microphone** or **Both**. Click **Stop** to preview. Choose **Save as** to keep a video before you replace the preview. Pin **Windual → Widgets → Tools → Capture → + Add** to preview the result. Use **Redact** or press **R** in the image editor to cover sensitive areas before sharing. The [Capture guide](../Capture/README.md) covers editing, stickers and recording limits.
 
 Use `Windual.exe --capture` or `Windual.exe --gif` for Windows shortcuts. Both commands work with a running toolbar or start it as needed. `Windual.exe --video` launches the Rust selector directly.
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -59,6 +60,7 @@ internal sealed class TestClipPort : IClipPort
         }
         if(sink!=IntPtr.Zero)SendMessage(sink,0x031d,IntPtr.Zero,IntPtr.Zero);
     }
+    internal void NotifyAgain(){if(sink!=IntPtr.Zero)SendMessage(sink,0x031d,IntPtr.Zero,IntPtr.Zero);}
     internal void Say(string text){Publish("Notes","CF_UNICODETEXT",Unicode(text));}
     internal static byte[] Unicode(string text){return Encoding.Unicode.GetBytes(text+"\0");}
 }
@@ -80,8 +82,9 @@ internal static class ClipTransferTests
     internal static void Run()
     {
         var source=new TestClipPort();
+        var time=new DateTime(2026,1,4,12,0,0,DateTimeKind.Utc);
         using(var control=new Control())
-        using(var history=new ClipHistory(source))
+        using(var history=new ClipHistory(source,()=>time))
         {
             control.CreateControl();
             history.Configure(true,false);
@@ -114,6 +117,45 @@ internal static class ClipTransferTests
             Pump(()=>history.Entries.Count==3);
             var picture=history.Entries[0];
             bool ok=false;
+            bool pending=true;
+            history.Copy(picture.Id,done=>{ok=done;pending=false;});
+            history.SetPause(history.NewDeadline);
+            Pump(()=>!pending);
+            Expect(!ok && source.Writes==0 && history.Paused && history.PauseClock=="10:00",
+                "Privacy pause cancels pending image copies and starts at ten minutes");
+            int readCount=source.Reads;
+            source.Say("Private example");
+            source.Publish("Pictures","PNG",image);
+            history.Copy(first.Id,done=>ok=done);
+            var packet=DesktopLink.Packet(history,true,Guid.NewGuid(),Guid.NewGuid(),first.Id,false);
+            Expect(packet.Length==52 && BitConverter.ToInt32(packet,0)==2 && BitConverter.ToInt32(packet,40)==0 &&
+                BitConverter.ToInt32(packet,44)==0 && BitConverter.ToInt32(packet,48)==600,
+                "Paused desktop packet contains no item metadata, text or thumbnails");
+            Expect(!ok && source.Writes==0 && source.Reads==readCount && history.Entries.Count==3,
+                "No text or pictures read or written during privacy pause");
+            var persisted=new Settings{RememberClips=true,ClipPauseUntil=history.PausedUntil};
+            var parsed=Settings.ParseLines(persisted.ToLines());
+            Expect(parsed.ClipPauseUntil==history.PausedUntil && Settings.ParseLines(persisted.ToLines().Take(38).ToArray()).ClipPauseUntil==0,
+                "Pause deadline round trips and pre-pause layouts still load");
+            time=time.AddMinutes(8);
+            using(var reopened=new ClipHistory(new TestClipPort(),()=>time))
+            {
+                if(!reopened.Enable(true))throw new Exception("Fake listener");
+                reopened.SetPause(parsed.ClipPauseUntil);
+                Expect(reopened.PauseClock=="02:00" && reopened.Entries.Count==0,
+                    "Reopening restores only the remaining pause without prior history");
+                reopened.SetPause(reopened.NewDeadline);
+                Expect(reopened.PauseClock=="10:00","Restart pause renews ten minutes");
+                reopened.SetPause(0);
+                Expect(!reopened.Paused && reopened.RemainingSeconds==0,"Resume ends privacy pause immediately");
+            }
+            time=time.AddSeconds(119);
+            Expect(!history.ExpirePause() && history.PauseClock=="00:01","History stays hidden through the last second");
+            time=time.AddSeconds(1);
+            Expect(history.ExpirePause() && !history.Paused && history.Entries.Count==3 && history.Entries[0]==picture,
+                "Ten-minute expiry restores original history");
+            source.NotifyAgain();Application.DoEvents();
+            Expect(source.Reads==readCount && history.Entries.Count==3,"Resume skips the last private clipboard value");
             history.Copy(first.Id,done=>ok=done);
             Expect(ok && source.Text==first.Text && !source.Private,"Copy restores all original text and line breaks");
             history.Copy(code.Id,done=>ok=done);
@@ -137,6 +179,15 @@ internal static class ClipTransferTests
             history.Suspend(false);source.Say("After lock");
             Pump(()=>history.Entries.Count>0);
             Expect(history.Entries.Count==1 && history.Entries[0].Text=="After lock","No stale callback or lock-screen entries survive unlock");
+            source.Busy=4;source.Say("Delayed entry");
+            history.SetPause(history.NewDeadline);
+            source.Say("Should stay out");
+            history.Suspend(true);history.Suspend(false);
+            Expect(history.Paused && history.Entries.Count==0,"Lock still clears earlier entries while paused");
+            history.SetPause(0);
+            source.Say("After privacy");
+            Pump(()=>history.Entries.Count==1);
+            Expect(history.Entries[0].Text=="After privacy","Pending reads are invalidated across pause, lock and resume");
             history.Enable(false);source.Say("Ignored");Application.DoEvents();
             Expect(history.Entries.Count==0,"Disabled history ignores clipboard notifications");
         }

@@ -706,6 +706,11 @@ namespace HardwareBar
                     clips.Configure(true,true);
                     if(!popup.search.ReadOnly)throw new Exception("Search disabled while text is hidden");
                     popup.Picture(Path.Combine(output,"ClipsPrivate"));
+                    clips.SetPause(clips.NewDeadline);
+                    if(popup.search!=null || popup.parts.Count>6)throw new Exception("Clipboard pause did not remove rows");
+                    popup.Picture(Path.Combine(output,"ClipsPaused"));
+                    clips.SetPause(0);
+                    if(popup.search==null || !popup.search.ReadOnly)throw new Exception("Resume did not keep mask preference");
                     if(popup.ConfirmClip(3) || !popup.ConfirmClip(3))throw new Exception("Confirm destructive clipboard changes");
                     clips.Suspend(true);
                     if(clips.Entries.Count!=0 || popup.search.Text.Length>0)throw new Exception("Purge clipboard panel on lock");

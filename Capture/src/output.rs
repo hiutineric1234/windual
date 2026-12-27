@@ -286,6 +286,107 @@ pub fn deliver(owner: HWND, data: Payload) -> Result<(), String> {
 mod tests {
     use super::*;
     #[test]
+    fn redacted_png_dib_file_and_thumbnail_hide_the_same_source_pixels() {
+        use crate::{
+            document::{Edit, Mark, Tool},
+            link,
+        };
+        use windows::Win32::System::Com::*;
+        unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+        }
+        let make = |secret: [u8; 4]| {
+            let mut image = Image {
+                w: 1367,
+                h: 709,
+                pixels: [185, 217, 230, 255].repeat(1367 * 709),
+            };
+            for y in 5..74 {
+                for x in 10..114 {
+                    let k = (y * 1367 + x) * 4;
+                    image.pixels[k..k + 4].copy_from_slice(&secret);
+                }
+            }
+            let mut doc = Document::still(42, image);
+            let mut mark = Mark::new(Tool::Redact, (109.3, 69.85), 0, 1.);
+            mark.padding = 4;
+            mark.extend((14.7, 9.2));
+            doc.apply(Edit::Mark(mark));
+            doc
+        };
+        let mut a = make([0, 60, 50, 100]);
+        let mut b = make([77, 241, 180, 255]);
+        assert_ne!(a.frame(0).unwrap().pixels, b.frame(0).unwrap().pixels);
+        let flat = a.rendered(0).unwrap();
+        for (index, px) in flat.pixels.as_chunks::<4>().0.iter().enumerate() {
+            let hidden = (10..114).contains(&(index % 1367)) && (5..74).contains(&(index / 1367));
+            assert_eq!(
+                px,
+                if hidden {
+                    &[26, 18, 18, 255]
+                } else {
+                    &[185, 217, 230, 255]
+                }
+            );
+        }
+        let payload = |d: &Document| {
+            let Payload::Picture(bitmap, png) = prepare(d, None, None).unwrap() else {
+                panic!("missing still")
+            };
+            (bitmap, png)
+        };
+        let original = payload(&a);
+        assert!(original == payload(&b));
+        let captured = a.preview(link::READY).unwrap();
+        assert!(captured.tw < flat.w && captured.pixels == b.preview(link::READY).unwrap().pixels);
+        let path = std::env::temp_dir().join(format!(
+            "Windual-redaction-{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        assert!(!path.exists());
+        assert!(matches!(
+            prepare(&a, Some(path.clone()), None).unwrap(),
+            Payload::Saved
+        ));
+        let saved = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(saved == original.1);
+        let mut decoded = png::Decoder::new(std::io::Cursor::new(saved))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; decoded.output_buffer_size().unwrap()];
+        decoded.next_frame(&mut pixels).unwrap();
+        for (x, y) in [(10, 5), (113, 73), (26, 28)] {
+            let png_at = (y * 1367 + x) * 3;
+            let dib_at = 40 + ((708 - y) * 1367 + x) * 4;
+            assert_eq!(&pixels[png_at..png_at + 3], &[18, 18, 26]);
+            assert_eq!(&original.0[dib_at..dib_at + 4], &[26, 18, 18, 255]);
+        }
+        // A later annotation crosses the mask and the crop cuts through it.
+        for d in [&mut a, &mut b] {
+            let mut pen = Mark::new(Tool::Pen, (1., 32.), 0xffff0000, 4.);
+            pen.extend((134., 32.));
+            d.apply(Edit::Mark(pen));
+            let mut crop = Mark::new(Tool::Crop, (24., 18.), 0, 2.);
+            crop.extend((221., 159.));
+            d.apply(Edit::Mark(crop));
+            assert_eq!(d.redactions(), 1);
+            assert_eq!(
+                &d.rendered(0).unwrap().pixels[14 * 197 * 4..14 * 197 * 4 + 4],
+                &[26, 18, 18, 255]
+            );
+        }
+        assert!(payload(&a) == payload(&b));
+        assert!(a.preview(link::READY).unwrap().pixels == b.preview(link::READY).unwrap().pixels);
+        unsafe {
+            CoUninitialize();
+        }
+    }
+    #[test]
     fn lossless_png_and_windows_formats_without_touching_clipboard() {
         let image = crate::document::fixture(120, 80, 0);
         let data = png(&image).unwrap();

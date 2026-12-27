@@ -130,7 +130,7 @@ namespace HardwareBar
         {
             glass.Draw(e.Graphics,ClientSize,Visible,(g,alpha)=>
                 layout.Draw(g,app.Current,Factor,hover,app.Features.Timer,
-                    previousHover,HoverFraction,pressed,item=>app.PanelOpen(this,item),alpha));
+                    previousHover,HoverFraction,pressed,item=>app.PanelOpen(this,item),alpha,app.Features.Clips.Paused));
         }
         protected override void WndProc(ref Message m)
         {
@@ -203,6 +203,8 @@ namespace HardwareBar
                     "PicPick   ·   Right-click for options":"Snipping Tool   ·   Right-click for options";
                 if(pin!=null && pin.Tool==Item.Countdown && app.Features.Timer.Active)
                     text="Timer   ·   "+app.Features.Timer.Status;
+                if(pin!=null && pin.Tool==Item.Clips && app.Features.Clips.Paused)
+                    text="Clipboard paused   ·   Right-click to resume";
                 tip.SetToolTip(this,text); Invalidate();
             }
             base.OnMouseMove(e);

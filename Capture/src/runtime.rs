@@ -657,6 +657,17 @@ impl Session {
         self.end_text(true);
         let Some(e) = &mut self.editor else { return };
         e.play(false);
+        if self.movie.is_none() {
+            if let Some(hint) = e.export_guard() {
+                e.notify(hint);
+                if !IsWindowVisible(self.main).as_bool() {
+                    self.edit();
+                }
+                update(self.main);
+                self.timer();
+                return;
+            }
+        }
         let movie = self
             .movie
             .as_ref()
@@ -727,7 +738,10 @@ impl Session {
             if !self.save_frame {
                 e.saved = e.doc.revision;
             }
-            e.notify(if save {
+            let redacted = e.doc.redactions() > 0;
+            e.notify(if save && redacted {
+                "Saved with redactions"
+            } else if save {
                 "Saved"
             } else if self.save_frame {
                 "Frame copied"
@@ -738,7 +752,11 @@ impl Session {
             } else if e.doc.video() {
                 "GIF copied as a file"
             } else {
-                "Image copied. Paste with Ctrl + V."
+                if redacted {
+                    "Redacted image copied. Paste with Ctrl + V."
+                } else {
+                    "Image copied. Paste with Ctrl + V."
+                }
             });
             self.publish(if save { link::SAVED } else { link::COPIED });
         }
@@ -871,7 +889,12 @@ impl Session {
         if id == 0
             && matches!(
                 cmd,
-                Command::Copy | Command::Save | Command::Dismiss | Command::Play | Command::Folder
+                Command::Copy
+                    | Command::Save
+                    | Command::Dismiss
+                    | Command::Play
+                    | Command::Folder
+                    | Command::Redact
             )
         {
             return;
@@ -889,6 +912,16 @@ impl Session {
             Command::Play => self.movie_action(false),
             Command::Folder => self.movie_action(true),
             Command::Edit => self.edit(),
+            Command::Redact => {
+                if self.movie.is_none() && self.output.is_none() {
+                    self.end_text(true);
+                    if let Some(e) = &mut self.editor {
+                        e.key_action(Action::Tool(crate::document::Tool::Redact));
+                        self.edit();
+                        update(self.main);
+                    }
+                }
+            }
             Command::Copy => self.begin_output(false, false),
             Command::Save => self.begin_output(true, false),
             Command::Dismiss => self.close(true),
@@ -1218,6 +1251,7 @@ impl Session {
                 }
                 return Ok(true);
             }
+            VK_R if !ctrl && self.movie.is_none() => Action::Tool(crate::document::Tool::Redact),
             VK_S if ctrl => Action::Save,
             VK_C if ctrl => Action::Copy,
             VK_N if ctrl => Action::New(if shift { Mode::Gif } else { Mode::Screenshot }),

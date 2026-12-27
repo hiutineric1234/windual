@@ -109,6 +109,59 @@ impl View<'_> {
             }
             return;
         }
+        if let Some(end) = board.pause_until {
+            let left = end
+                .saturating_duration_since(std::time::Instant::now())
+                .as_secs_f32()
+                .ceil()
+                .min(600.) as u32;
+            let clock = format!("{:02}:{:02}", left / 60, left % 60);
+            let center = r.cy();
+            let roomy = r.h >= 235.;
+            let y = center - if roomy { 109. } else { 76. };
+            if roomy {
+                let lock = rect(r.cx() - 22., y, 44., 44.);
+                p.fill(lock, 15., rgba(mint, 34));
+                p.glyph(lock, '\u{e72e}', 21., mint);
+            }
+            let at = y + if roomy { 50. } else { 0. };
+            p.label(rect(r.x, at, r.w, 22.), "History paused", 15., 610, INK, 1);
+            p.label(rect(r.x, at + 20., r.w, 43.), &clock, 32., 635, mint, 1);
+            let track = rect(r.cx() - 96., at + 68., 192., 3.);
+            p.fill(track, 1.5, 0x16ffffff);
+            if left > 0 {
+                p.fill(
+                    rect(track.x, track.y, track.w * left as f32 / 600., track.h),
+                    1.5,
+                    mint,
+                );
+            }
+            p.label(
+                rect(r.x, at + 78., r.w, 20.),
+                "Previews hidden. New copies are skipped.",
+                12.5,
+                450,
+                TEXT,
+                1,
+            );
+            button(
+                targets,
+                Action::Resume,
+                rect(r.cx() - 134., at + 109., 128., 35.),
+                "Resume now",
+                true,
+                mint,
+            );
+            button(
+                targets,
+                Action::Pause,
+                rect(r.cx() + 5., at + 109., 129., 35.),
+                "Restart 10 min",
+                false,
+                mint,
+            );
+            return;
+        }
         let gear = rect(r.r() - 33., r.y, 33., 32.);
         let settings = Action::Settings;
         p.fill(
@@ -253,23 +306,45 @@ impl View<'_> {
             }
             return;
         }
-        let clear = rect(gear.x - 69., gear.y, 62., gear.h);
+        let compact = r.w < 386.;
+        let pause = rect(gear.x - 84., gear.y, 78., gear.h);
+        button(targets, Action::Pause, pause, "Pause 10m", false, mint);
+        let width = if compact { 46. } else { 62. };
+        let clear = rect(pause.x - width - 5., gear.y, width, gear.h);
         let confirm = board.confirm == Some(Action::Clear);
         if !board.rows.is_empty() {
             button(
                 targets,
                 Action::Clear,
                 clear,
-                if confirm { "Sure?" } else { "Clear all" },
+                if confirm {
+                    "Sure?"
+                } else if compact {
+                    "Clear"
+                } else {
+                    "Clear all"
+                },
                 confirm,
                 SALMON,
             );
         }
-        let avail = (clear.x - r.x - 9.).min(251.);
+        let rail = if board.rows.is_empty() {
+            pause.x
+        } else {
+            clear.x
+        };
+        let avail = (rail - r.x - 5.).min(251.);
         let tabs = if board.pictures { 3 } else { 2 };
         let mut x = r.x;
         for (i, (tab, name)) in [
-            (Tab::All, format!("All  {}", board.rows.len())),
+            (
+                Tab::All,
+                if avail < 191. {
+                    "All".to_owned()
+                } else {
+                    format!("All  {}", board.rows.len())
+                },
+            ),
             (Tab::Text, "Text".into()),
             (Tab::Pictures, "Pictures".into()),
         ]
@@ -277,7 +352,12 @@ impl View<'_> {
         .take(tabs)
         .enumerate()
         {
-            let w = (avail - 10.) * [0.32, 0.27, 0.41][i];
+            let w = (avail - 10.)
+                * if avail < 191. {
+                    [0.25, 0.29, 0.46][i]
+                } else {
+                    [0.32, 0.27, 0.41][i]
+                };
             let b = rect(x, r.y, w, 32.);
             button(
                 targets,

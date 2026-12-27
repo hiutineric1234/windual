@@ -132,6 +132,11 @@ namespace HardwareBar
         {
             int index=Pins.IndexOf(pin);
             Add(parent,"Open",()=>OpenLink(pin,anchor));
+            if(pin.IsTool && pin.Tool==Item.Clips && Features.Clips.Enabled)
+            {
+                bool pause=!Features.Clips.Paused;
+                Add(parent,pause?"Pause history for 10 minutes":"Resume clipboard history",()=>Features.SetClipPrivacy(pause));
+            }
             if(pin.IsTool)DesktopChoices(parent,pin.Tool);
             if(!pin.IsTool)Add(parent,"Edit shortcut…",()=>EditLink(pin,anchor));
             var positions=Add(parent,"Position shortcut").DropDownItems;

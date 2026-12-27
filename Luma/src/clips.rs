@@ -27,6 +27,8 @@ pub enum Tab {
 pub enum Action {
     Filter(Tab),
     Settings,
+    Pause,
+    Resume,
     Start,
     Enable(bool),
     Off,
@@ -77,6 +79,7 @@ pub struct Board {
     pub enabled: bool,
     pub pictures: bool,
     pub masked: bool,
+    pub pause_until: Option<Instant>,
     pub rows: Vec<Row>,
     pub tab: Tab,
     pub settings: bool,
@@ -89,6 +92,7 @@ struct Snapshot {
     challenge: [u8; 16],
     key: [u8; 16],
     flags: u32,
+    pause_seconds: Option<u32>,
     copied: u32,
     rows: Vec<Row>,
 }
@@ -102,7 +106,8 @@ fn number(input: &mut &[u8]) -> Option<u32> {
 }
 impl Snapshot {
     fn parse(mut bytes: &[u8]) -> Option<Self> {
-        if bytes.len() > MAX_LEN || number(&mut bytes)? != 1 {
+        let version = number(&mut bytes)?;
+        if bytes.len() + 4 > MAX_LEN || !matches!(version, 1 | 2) {
             return None;
         }
         let challenge = take(&mut bytes)?;
@@ -118,6 +123,16 @@ impl Snapshot {
         {
             return None;
         }
+        // A pause packet must never contain a preview or a copied item ID.
+        let pause_seconds = if version == 2 {
+            let seconds = number(&mut bytes)?;
+            if n != 0 || copied != 0 || flags & 1 == 0 || !(1..=600).contains(&seconds) {
+                return None;
+            }
+            Some(seconds)
+        } else {
+            None
+        };
         let mut rows = Vec::with_capacity(n as usize);
         for _ in 0..n {
             let id = number(&mut bytes)?;
@@ -177,6 +192,7 @@ impl Snapshot {
             challenge,
             key,
             flags,
+            pause_seconds,
             copied,
             rows,
         })
@@ -252,11 +268,14 @@ impl Board {
         self.enabled = msg.flags & 1 != 0;
         self.pictures = msg.flags & 2 != 0;
         self.masked = msg.flags & 4 != 0;
+        self.pause_until = msg
+            .pause_seconds
+            .map(|s| Instant::now() + Duration::from_secs(u64::from(s)));
         self.rows = msg.rows;
         if !self.enabled || !self.pictures && self.tab == Tab::Pictures {
             self.tab = Tab::All;
         }
-        if !self.enabled {
+        if !self.enabled || self.pause_until.is_some() {
             self.settings = false;
         }
         self.clear_feedback();
@@ -292,7 +311,8 @@ impl Board {
             }
             return changed;
         }
-        let mut repaint = false;
+        // Keep the list concealed at zero until the host confirms resumption.
+        let mut repaint = self.pause_until.is_some();
         if self.deadline.is_some_and(|t| t <= Instant::now()) {
             self.clear_feedback();
             repaint = true;
@@ -319,19 +339,20 @@ impl Board {
     /// Return true to move the view to the beginning of a new list.
     pub fn act(&mut self, action: Action) -> bool {
         use Action::*;
+        if self.pause_until.is_some() && !matches!(action, Pause | Resume) {
+            return false;
+        }
         let confirmed =
             self.confirm == Some(action) && self.deadline.is_some_and(|t| t > Instant::now());
         self.clear_feedback();
-        if matches!(action, Clear | Off)
+        let destructive = matches!(action, Clear | Off)
             || (action == Pictures
                 && self.pictures
-                && self.rows.iter().any(|r| r.matches(Tab::Pictures)))
-        {
-            if !confirmed {
-                self.confirm = Some(action);
-                self.deadline = Some(Instant::now() + Duration::from_secs(4));
-                return false;
-            }
+                && self.rows.iter().any(|r| r.matches(Tab::Pictures)));
+        if destructive && !confirmed {
+            self.confirm = Some(action);
+            self.deadline = Some(Instant::now() + Duration::from_secs(4));
+            return false;
         }
         let (code, id) = match action {
             Filter(tab) => {
@@ -357,6 +378,8 @@ impl Board {
             Copy(id) => (5, id),
             Forget(id) => (6, id),
             Clear => (7, 0),
+            Pause => (11, 0),
+            Resume => (12, 0),
         };
         if !self.ready
             || !self
@@ -366,8 +389,13 @@ impl Board {
         {
             *self = Self::default();
             self.fail("The toolbar is unavailable. Try again.");
+        } else if action == Pause {
+            // Drop the old view immediately, before the asynchronous reply.
+            self.rows.clear();
+            self.settings = false;
+            self.pause_until = Some(Instant::now() + Duration::from_secs(600));
         }
-        matches!(action, Off | Clear | Enable(_) | Copy(_))
+        matches!(action, Off | Clear | Enable(_) | Copy(_) | Pause | Resume)
     }
 }
 
@@ -387,6 +415,24 @@ mod tests {
         }
         b.extend([1, 2, 3, 4, 5, 6, 7, 8]);
         b
+    }
+    #[test]
+    fn pause_packet_cannot_carry_a_preview() {
+        let mut b = packet();
+        b.truncate(48);
+        b[0] = 2;
+        b[40..48].fill(0);
+        b.extend(600u32.to_le_bytes());
+        let paused = Snapshot::parse(&b).unwrap();
+        assert_eq!(paused.pause_seconds, Some(600));
+        assert!(paused.rows.is_empty());
+        for (at, v) in [(36, 0u32), (40, 1), (44, 1), (48, 601), (48, 0), (0, 3)] {
+            let mut bad = b.clone();
+            bad[at..at + 4].copy_from_slice(&v.to_le_bytes());
+            assert!(Snapshot::parse(&bad).is_none());
+        }
+        b.push(0);
+        assert!(Snapshot::parse(&b).is_none());
     }
     #[test]
     fn decode_bounded_clipboard_snapshots() {

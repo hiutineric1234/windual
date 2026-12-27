@@ -370,7 +370,7 @@ namespace HardwareBar
             }
         }
         public void Draw(Graphics g,Reading d,float scale,Item hover,Countdown timer=null,
-            Item prior=Item.None,float fraction=1f,Item pressed=Item.None,Func<Item,bool> opened=null,bool glassBuffer=false)
+            Item prior=Item.None,float fraction=1f,Item pressed=Item.None,Func<Item,bool> opened=null,bool glassBuffer=false,bool clipPaused=false)
         {
             if(!glassBuffer)g.Clear(Base);
             var initial=g.Save();
@@ -460,7 +460,17 @@ namespace HardwareBar
                         if(i!=Item.Grip)f*=Theme.Current.IconSize/100f;
                         if(Theme.Current.Motion==2 && Theme.Animate)
                             f*=held?.93f:1f+amount*.105f;
-                        g.TranslateTransform((cell.W-24*f)/2f,19-12*f);g.ScaleTransform(f,f); Symbol(g,i,d); break;
+                        g.TranslateTransform((cell.W-24*f)/2f,19-12*f);g.ScaleTransform(f,f); Symbol(g,i,d);
+                        if(i==Item.Clips && clipPaused)
+                        {
+                            using(var badge=new SolidBrush(Gold))g.FillEllipse(badge,11,11,13,13);
+                            using(var ink=new SolidBrush(Strip.Base))
+                            {
+                                g.FillRectangle(ink,15,14,1.8f,7);
+                                g.FillRectangle(ink,18.5f,14,1.8f,7);
+                            }
+                        }
+                        break;
                 }
                 g.Restore(s);
             }

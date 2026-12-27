@@ -38,9 +38,11 @@ The first build uses the pinned dependencies in `Luma/Cargo.lock` and `Capture/C
 - **See frequent apps** under **Device → Most used → Start counting**. This is optional and starts from zero. Choose visits or active time for today or the last seven days. Pin **Most used** under **Widgets → Tools**.
 - **Choose notifications** under **Widgets → Tools → Notifications → + Add**. Click **Apps** in the widget, allow notification access if prompted, then search and switch on individual senders. **Selected only** lists your choices. Text previews start off.
 - **Pin Capture** from **Widgets → Tools → Capture → + Add**. Choose **Screenshot**, **Record GIF** or **Record video**. Select a region on either monitor. For a recording, check the format on the bar and click **Record**. Click **Stop** to see the result in the widget.
+- **Redact a screenshot or GIF** from its desktop preview or press **R** in the editor. Drag a rectangle, check the result, then use **Copy** or **Save as**. See [redaction and margins](Capture/README.md#redact-before-sharing).
 - **Set a capture key** by right-clicking the toolbar camera and choosing **Capture shortcut → Print Screen** or **Ctrl + Print Screen**. This is optional. The key and the camera open the same selector with MP4 first. See [Capture](Capture/README.md) for audio options and sticker export.
 - **Choose music** by clicking the title or cover inside **Now playing**. Use the toolbar's Music panel to select a source. Playback controls depend on the source.
 - **Share clipboard history** under **Widgets → Tools → Clipboard → + Add**. History starts off. Choose whether to remember text only or include pictures. Click an entry to copy, then press Ctrl + V in your destination. See [clipboard controls and privacy](Luma/README.md#clipboard).
+- **Pause clipboard history** with **Pause 10m** on the desktop widget, **Pause 10 min** in the toolbar panel or a right-click on the bar's Clipboard icon. This hides previous entries and skips new copies in Windual. The Windows clipboard still works. Select **Resume now** to finish early.
 - **Close the manager** with **×** and keep the toolbar and widgets running. Use **Settings → Exit Windual** to close both. Before rebuilding, save anything you want to keep in Capture and close it separately.
 
 ![Windual widget manager with Tools selected](docs/tools.png)

@@ -527,6 +527,7 @@ impl View<'_> {
             } else {
                 (edit, '\u{e70f}', "Edit")
             },
+            (Part::Photo(Action::Redact), '\u{e72e}', "Redact"),
             if movie && !cached {
                 (Part::Photo(Action::Folder), '\u{e8b7}', "Folder")
             } else {
@@ -537,20 +538,30 @@ impl View<'_> {
             (Part::RecordGif, '\u{e8b9}', "Record GIF"),
             (Part::RecordVideo, '\u{e714}', "Record video"),
         ];
+        let count = if compact { 7 } else { 4 } + usize::from(!movie);
+        let label_redact = compact && !movie && space >= 328.;
         for (i, (part, icon, title)) in options
             .into_iter()
-            .take(if compact { 7 } else { 4 })
+            .filter(|(part, _, _)| !movie || *part != Part::Photo(Action::Redact))
+            .take(count)
             .enumerate()
         {
             let k = i as f32;
             let b = if side {
-                let step = ((r.h - 62.) / 4.).min(45.);
+                let step = ((r.h - 62.) / count as f32).min(45.);
                 rect(x, r.y + 54. + step * k, space, step - 6.)
             } else if compact {
-                let step = space / 7.;
-                rect(x + k * step, r.cy() - 17., step - 3., 34.)
+                let extra = if label_redact { 35. } else { 0. };
+                let step = (space - extra) / count as f32;
+                let before = if i > 2 { extra } else { 0. };
+                rect(
+                    x + k * step + before,
+                    r.cy() - 17.,
+                    step - 3. + if i == 2 { extra } else { 0. },
+                    34.,
+                )
             } else {
-                let step = (r.w - 18.) / 4.;
+                let step = (r.w - 18.) / count as f32;
                 rect(r.x + 11. + step * k, r.b() - 46., step - 5., 35.)
             };
             if pic.status != BUSY || part == edit {
@@ -571,7 +582,7 @@ impl View<'_> {
             };
             let ink = if primary {
                 FIELD
-            } else if i == 3 && hot {
+            } else if part == Part::Photo(Action::Dismiss) && hot {
                 SALMON
             } else {
                 INK
@@ -593,7 +604,9 @@ impl View<'_> {
                     0x14ffffff
                 },
             );
-            if compact {
+            if label_redact && part == Part::Photo(Action::Redact) {
+                p.label(b, title, 12., 615, ink, 1);
+            } else if compact {
                 p.glyph(b, icon, 15., ink);
             } else if b.w > 109. {
                 p.glyph(rect(b.x + 9., b.y, 23., b.h), icon, 15., ink);

@@ -38,6 +38,10 @@ Choose **Widgets → Tools → Clipboard → + Add**, or right-click the toolbar
 
 ![Sample Clipboard widget with text, a picture and masked text](../docs/clipboard.png)
 
+- **Pause 10m** hides earlier text and pictures on both surfaces and stops adding copies for ten minutes. Choose **Resume now** to end early or **Restart 10 min** for a fresh countdown. Windual remembers only the end time across launches. Locking Windows or quitting still clears the entries. The last copy made during the pause stays out of Windual after resuming. Windows and other clipboard apps keep their own behavior.
+
+![Clipboard history temporarily paused on the desktop](../docs/clipboard-paused.png)
+
 - Filter by **All**, **Text** or **Pictures**. Click an entry to put the original back on the Windows clipboard, then paste it in another app. Use the toolbar Clipboard panel to search visible text.
 - Select the gear for **Hide text**, **Keep pictures** or **Turn off history**. Disabling pictures removes saved pictures. Hiding the widget leaves history running. Clearing the history does not empty the Windows clipboard.
 - Windual keeps at most 20 entries and 48 MiB of retained data in memory. It skips oversized entries. History clears on Windows lock, when disabled or when the host exits. The desktop receives previews and item IDs. Hidden text stays out of the previews and search.
@@ -70,11 +74,11 @@ Open **Widgets** and select **+ Add** next to **Capture** under **Tools**. The p
 
 For either recording mode, select a region, check its format on the bar and click **Record**. **Stop** sends the preview to this widget. Press **Esc** to cancel during selection or countdown.
 
-For stills and animations, choose **Copy**, **Edit**, **Save as** or **Clear**. Click the picture to open [Windual Capture](../Capture/README.md) on the display you selected. Closing the editor returns to the thumbnail. If the widget is unavailable, Capture opens its own window. Keep a permanent copy with **Save as**.
+For stills and animations, choose **Copy**, **Edit**, [**Redact**](../Capture/README.md#redact-before-sharing), **Save as** or **Clear**. Redact opens the editor ready to cover sensitive details. Click the picture to open [Windual Capture](../Capture/README.md) on the display you selected. Closing the editor returns to the thumbnail. If the widget is unavailable, Capture opens its own window. Keep a permanent copy with **Save as**.
 
 ![The desktop capture widget with a sample image](../docs/capture-widget.png)
 
-MP4 previews are temporary until you choose **Save as**. **Play video** uses your default player. **Copy file** lets you paste the video while it is available. After saving, **Folder** shows the file in Explorer. Completing a new capture or pressing **Clear** discards the previous unsaved video without prompting. Cancelling a selection keeps the old preview. Restarting Luma can restore the preview while Capture is still running.
+MP4 previews are temporary until you choose **Save as**. **Play video** uses your default player. **Copy file** lets you paste the video while it is available. After saving, **Folder** shows the file in Explorer. Completing a new capture or pressing **Clear** discards the previous unsaved video without prompting. Cancelling a selection keeps the old preview. Restarting Windual can restore the preview while Capture is still running.
 
 ![The desktop widget showing a recorded video](../docs/video-widget.png)
 

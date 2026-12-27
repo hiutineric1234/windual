@@ -49,7 +49,19 @@ The preset fits your selection into a transparent 512 × 512 canvas with a margi
 
 ![Windual Capture editing a generated chart](../docs/capture.png)
 
-Use **Crop**, **Pen**, **Arrow**, **Box**, **Text** or **Cover**. A solid cover replaces pixels in the exported picture. The in-memory original is still available to Undo. For GIFs, drag the ends of the timeline to trim. Annotations and crops apply to every retained frame.
+Use **Crop**, **Pen**, **Arrow**, **Box**, **Text** or **Redact**. For GIFs, drag the ends of the timeline to trim. Annotations and crops apply to every retained frame.
+
+### Redact before sharing
+
+1. On the desktop preview, click **Redact**. Compact panels may show a lock icon. You can also choose **Redact** in the editor or press **R** while the canvas has focus.
+2. Drag over each detail to hide. **Exact**, **+4 px** and **+8 px** set the margin around the next box, in original image pixels. The default is **+4 px**. Check the edges at **1:1** and use **Ctrl + Z** to undo.
+3. Choose **Copy** or **Save as**. The output contains solid pixels in each marked region. The desktop thumbnail uses the covered image. Finish dragging before exporting. If you undo every redaction while Redact is selected, switch tools before exporting an unmarked image.
+
+![Redact with two areas selected on a sample support request](../docs/redact.png)
+
+Redactions stay in one position across every retained GIF or WebP frame. Review moving details through the full animation. MP4 video has no redaction editor. The original image stays available to Undo in the current Capture session. Earlier copies and saved files remain unchanged.
+
+### Keyboard controls
 
 | Where | Control | Action |
 | --- | --- | --- |
@@ -57,6 +69,7 @@ Use **Crop**, **Pen**, **Arrow**, **Box**, **Text** or **Cover**. A solid cover 
 | Selector | **Tab**, **Space**, **Enter** | Cycle modes, move the bar or select the focused display |
 | Recorder | **Enter** | Start the countdown or stop a live recording |
 | MP4 recorder | **Space** | Pause or resume |
+| Image or GIF editor | **R** | Select Redact |
 | Editor | Scroll or middle-drag | Zoom or pan |
 | Editor | **Ctrl+0** or **Ctrl+1** | Fit or show one image pixel per screen pixel |
 | Text | **Enter** or **Esc** | Commit or cancel the text |

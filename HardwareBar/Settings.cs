@@ -27,6 +27,7 @@ namespace HardwareBar
         public string ConvertFrom="USD", ConvertTo=Exchange.RegionDefault();
         public bool Rounded=true, RememberClips, Glass=true;
         public bool ClipPictures, MaskClips;
+        internal long ClipPauseUntil; // UTC ticks only. Never write clipboard contents.
         public double X=1,Y=0;
         public string Target="";
         public static double Relative(double offset,double range)
@@ -100,6 +101,9 @@ namespace HardwareBar
                 o.CaptureKeyMode=Option(a,35,0,2,0);
                 if(a.Length>36 && bool.TryParse(a[36],out flag))o.ClipPictures=flag;
                 if(a.Length>37 && bool.TryParse(a[37],out flag))o.MaskClips=flag;
+                long until;
+                if(a.Length>38 && o.RememberClips && long.TryParse(a[38],NumberStyles.None,CultureInfo.InvariantCulture,out until)
+                    && until>0 && until<=DateTime.MaxValue.Ticks)o.ClipPauseUntil=until;
                 return o;
             } catch {return new Settings();}
         }
@@ -117,7 +121,7 @@ namespace HardwareBar
                 Background.ToString(),Accent.ToString(),Opacity.ToString(),IconSize.ToString(),
                 Rounded.ToString(),Alert.ToString(),RememberClips.ToString(),"GroupedControls",
                 TimerTone.ToString(),TimerLevel.ToString(),TimerPlays.ToString(),Motion.ToString(),InterfaceLevel.ToString(),OutputA,OutputB,ConvertFrom,ConvertTo,((int)Gaming).ToString(),Glass.ToString(),WindualCapture.ToString(),AppRows.ToString(),CaptureKeyMode.ToString(),
-                ClipPictures.ToString(),MaskClips.ToString()};
+                ClipPictures.ToString(),MaskClips.ToString(),ClipPauseUntil.ToString(CultureInfo.InvariantCulture)};
         }
         public void Save()
         {

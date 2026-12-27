@@ -457,8 +457,12 @@ fn example_views_use_only_fixtures() {
             for scale in [1., 1.25, 1.5, 2.] {
                 for (w, h) in [(440, 542), (346, 222), (432, 354)] {
                     for variant in [
-                        "history", "settings", "pictures", "disabled", "empty", "confirm", "copied",
+                        "history", "settings", "pictures", "disabled", "empty", "confirm",
+                        "copied", "paused",
                     ] {
+                        s.clips.pause_until = (variant == "paused").then(|| {
+                            std::time::Instant::now() + std::time::Duration::from_secs(566)
+                        });
                         s.clips.enabled = variant != "disabled";
                         s.clips.settings = variant == "settings";
                         s.clips.tab = if variant == "pictures" {
@@ -507,11 +511,21 @@ fn example_views_use_only_fixtures() {
                                     && has(Action::Enable(false))
                                     && !has(Action::Copy(21))
                             ),
-                            "empty" => assert!(!has(Action::Clear) && has(Action::Settings)),
+                            "paused" => assert!(
+                                has(Action::Resume)
+                                    && has(Action::Pause)
+                                    && !has(Action::Copy(21))
+                                    && !has(Action::Settings)
+                                    && !has(Action::Clear)
+                            ),
+                            "empty" => assert!(
+                                !has(Action::Clear) && has(Action::Settings) && has(Action::Pause)
+                            ),
                             _ => assert!(
                                 has(Action::Copy(21))
                                     && has(Action::Forget(21))
                                     && has(Action::Clear)
+                                    && has(Action::Pause)
                                     && targets.max_row > 0
                             ),
                         }
@@ -521,6 +535,7 @@ fn example_views_use_only_fixtures() {
                                     .unwrap();
                             }
                         }
+                        s.clips.pause_until = None;
                         if let Some(rows) = original {
                             s.clips.rows = rows;
                         }
@@ -553,6 +568,7 @@ fn example_views_use_only_fixtures() {
             for op in [
                 crate::capture_link::Command::Copy,
                 crate::capture_link::Command::Edit,
+                crate::capture_link::Command::Redact,
                 crate::capture_link::Command::Save,
                 crate::capture_link::Command::Dismiss,
             ] {

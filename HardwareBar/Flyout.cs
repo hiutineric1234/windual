@@ -174,7 +174,7 @@ namespace HardwareBar
         void BuildContents()
         {
             parts.Clear();
-            top=(page==Item.Search || (page==Item.Calculator && choosing!=0) || (page==Item.Clips && features.Clips.Enabled))?104:56;y=top;
+            top=(page==Item.Search || (page==Item.Calculator && choosing!=0) || (page==Item.Clips && features.Clips.Enabled && !features.Clips.Paused))?104:56;y=top;
             meterTimer.Enabled=ShowsMicMeter;
             dialFrames.Enabled=IsTimer && (features.Timer.State==Countdown.Stage.Running ||
                 (features.Timer.Finished && features.Config.Alert!=1 && features.Timer.FinishAge<1.6 && Theme.Animate));

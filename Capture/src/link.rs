@@ -43,12 +43,13 @@ pub enum Command {
     Video,
     Play,
     Folder,
+    Redact,
 }
 impl Command {
     pub fn from_code(code: usize) -> Option<Self> {
         use Command::*;
         [
-            Screenshot, Gif, Edit, Copy, Save, Dismiss, Sync, Video, Play, Folder,
+            Screenshot, Gif, Edit, Copy, Save, Dismiss, Sync, Video, Play, Folder, Redact,
         ]
         .get(code.checked_sub(1)?)
         .copied()
@@ -222,5 +223,6 @@ fn validate_desktop_payload() {
     assert_eq!(Preview::parse(&movie.packet()).unwrap().kind, Kind::Sticker);
     assert_eq!(Command::from_code(8), Some(Command::Video));
     assert_eq!(Command::from_code(4), Some(Command::Copy));
+    assert_eq!(Command::from_code(11), Some(Command::Redact));
     assert!(Command::from_code(0).is_none() && Command::from_code(999).is_none());
 }

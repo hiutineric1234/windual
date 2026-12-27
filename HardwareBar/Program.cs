@@ -110,7 +110,7 @@ namespace HardwareBar
         Reading incoming;
         volatile int refresh, reposition;
         long lastTime=-1;
-        bool hidden, disposed;
+        bool hidden, disposed, clipPaused;
         readonly FeedbackPlayer feedback=new FeedbackPlayer();
         public Controller(EventWaitHandle show,bool liveSound=false,EventWaitHandle request=null,EventWaitHandle music=null,EventWaitHandle clips=null)
         {
@@ -192,6 +192,12 @@ namespace HardwareBar
         public void RepositionSoon(){reposition=2;}
         void Tick(object sender,EventArgs e)
         {
+            if(Features.Clips.ExpirePause()){Config.ClipPauseUntil=0;Config.Save();}
+            if(clipPaused!=Features.Clips.Paused)
+            {
+                clipPaused=Features.Clips.Paused;
+                foreach(var bar in bars)bar.Invalidate();
+            }
             if(activation.WaitOne(0)){hidden=false;Rebuild();}
             if(musicRequest!=null && musicRequest.WaitOne(0))OpenMusicFromDesktop();
             if(clipRequest!=null && clipRequest.WaitOne(0))OpenSharedPanel(Item.Clips);
@@ -268,7 +274,7 @@ namespace HardwareBar
             ClosePanel(true);
             Theme.Current=Features.Config=Config;
             Features.Clips.Configure(Config.ClipPictures,Config.MaskClips);
-            if(clipboardRuntime)Features.Clips.Enable(Config.RememberClips);
+            if(clipboardRuntime){Features.Clips.Enable(Config.RememberClips);Features.SyncClipPrivacy();}
             foreach(var bar in bars)bar.Dispose();
             bars.Clear();
             refresh=Config.Seconds;

@@ -91,14 +91,54 @@ namespace HardwareBar
         const int WM_CLIPBOARDUPDATE=0x031D,MaxLength=16384;
         internal const int Limit=20,MaxBytes=48*1024*1024;
         readonly IClipPort port;
-        internal ClipHistory(IClipPort source=null){port=source??new WindowsClipPort();}
+        readonly Func<DateTime> utc;
+        internal ClipHistory(IClipPort source=null,Func<DateTime> clock=null)
+        {
+            port=source??new WindowsClipPort();
+            utc=clock??(()=>DateTime.UtcNow);
+        }
         public bool Enabled {get;private set;}
         internal bool Pictures {get;private set;}
         internal bool MaskAll {get;private set;}
         internal readonly List<ClipEntry> Entries=new List<ClipEntry>();
         public event Action Changed;
         uint last,nextId;
-        int version,copyVersion;
+        volatile int version;
+        int copyVersion;
+        internal const int PauseLength=10*60;
+        internal long PausedUntil {get;private set;}
+        internal bool Paused {get{return PausedUntil!=0;}}
+        internal int RemainingSeconds
+        {
+            get
+            {
+                if(!Paused)return 0;
+                long remain=PausedUntil-utc().Ticks;
+                return (int)Math.Max(1,Math.Min(PauseLength,(remain+TimeSpan.TicksPerSecond-1)/TimeSpan.TicksPerSecond));
+            }
+        }
+        internal string PauseClock
+        {
+            get{int s=RemainingSeconds;return (s/60).ToString("00")+":"+(s%60).ToString("00");}
+        }
+        internal long NewDeadline {get{return utc().AddSeconds(PauseLength).Ticks;}}
+        internal void SetPause(long until)
+        {
+            if(!Enabled)return;
+            until=until>utc().Ticks?Math.Min(until,NewDeadline):0;
+            if(until==PausedUntil)return;
+            // Invalidate delayed reads, re-copies and notifications queued while
+            // paused. In particular, do not import the last private copy on resume.
+            version++;copyVersion++;pending=false;
+            PausedUntil=until;
+            last=port.Sequence;
+            Notify();
+        }
+        internal bool ExpirePause()
+        {
+            if(!Paused || utc().Ticks<PausedUntil)return false;
+            SetPause(0);return true;
+        }
         bool pending,reading,suspended;
         SynchronizationContext ui;
         internal void Configure(bool pictures,bool maskAll)
@@ -115,7 +155,7 @@ namespace HardwareBar
             if(Enabled==on)return true;
             if(!on)
             {
-                Enabled=false;
+                Enabled=false;PausedUntil=0;
                 port.Stop(Handle);
                 DestroyHandle();Clear();return true;
             }
@@ -151,7 +191,7 @@ namespace HardwareBar
         }
         internal void Remember(ClipEntry entry)
         {
-            if(entry==null || suspended || (entry.Picture!=null && !Pictures) ||
+            if(entry==null || suspended || Paused || (entry.Picture!=null && !Pictures) ||
                 (entry.Picture==null && (String.IsNullOrWhiteSpace(entry.Text)||entry.Text.Length>MaxLength)))return;
             var prior=Entries.FirstOrDefault(e=>e==entry || e.Same(entry));
             if(prior!=null){Entries.Remove(prior);entry=prior;}
@@ -167,7 +207,7 @@ namespace HardwareBar
         }
         protected override void WndProc(ref Message m)
         {
-            if(m.Msg==WM_CLIPBOARDUPDATE && Enabled && !suspended)
+            if(m.Msg==WM_CLIPBOARDUPDATE && Enabled && !suspended && !Paused)
             {
                 uint seq=port.Sequence;
                 if(last!=seq)
@@ -186,10 +226,10 @@ namespace HardwareBar
             reading=true;pending=false;
             ThreadPool.QueueUserWorkItem(delegate{
                 ClipEntry entry=null;
-                try{entry=ReadEntry(seq,pictures);}catch(Exception){}
+                try{entry=ReadEntry(seq,pictures,captured);}catch(Exception){}
                 try{ui.Post(delegate{
                     reading=false;
-                    if(!Enabled || suspended)return;
+                    if(!Enabled || suspended || Paused)return;
                     if(captured==version && seq==last && seq==port.Sequence)Remember(entry);
                     if(pending)ReadLatest();
                 },null);}catch(InvalidOperationException){}
@@ -215,7 +255,7 @@ namespace HardwareBar
             }
             return false;
         }
-        ClipEntry ReadEntry(uint seq,bool pictures)
+        ClipEntry ReadEntry(uint seq,bool pictures,int captured)
         {
             string[] formats=pictures?new[]{"PNG","image/png","CF_DIBV5","CF_DIB","CF_UNICODETEXT"}:new[]{"CF_UNICODETEXT"};
             // Unlock the clipboard before decoding any pixels. If an advertised
@@ -223,8 +263,10 @@ namespace HardwareBar
             int index=0;
             while(index<formats.Length)
             {
-                for(int i=0;!port.Open();i++)
+                for(int i=0;;i++)
                 {
+                    if(captured!=version)return null;
+                    if(port.Open())break;
                     if(i>=5)return null;
                     Thread.Sleep(18);
                 }
@@ -232,8 +274,8 @@ namespace HardwareBar
                 string name=null;
                 try
                 {
-                    if(seq!=port.Sequence || Excluded() || port.Offers("CF_HDROP"))return null;
-                    while(index<formats.Length && raw==null)
+                    if(captured!=version || seq!=port.Sequence || Excluded() || port.Offers("CF_HDROP"))return null;
+                    while(index<formats.Length && raw==null && captured==version)
                     {
                         name=formats[index++];
                         int max=name=="CF_UNICODETEXT"?(MaxLength+1)*2+16:
@@ -260,7 +302,7 @@ namespace HardwareBar
         internal void Copy(uint id,Action<bool> done)
         {
             var item=Entries.FirstOrDefault(e=>e.Id==id);
-            if(item==null || !Enabled || suspended){done(false);return;}
+            if(item==null || !Enabled || suspended || Paused){done(false);return;}
             int job=++copyVersion;
             uint start=port.Sequence;
             if(item.Picture==null){FinishCopy(item,null,start,job,done);return;}
@@ -274,7 +316,7 @@ namespace HardwareBar
         }
         void FinishCopy(ClipEntry item,Bitmap image,uint seq,int job,Action<bool> done)
         {
-            if(!Enabled || suspended || job!=copyVersion || !Entries.Contains(item) ||
+            if(!Enabled || suspended || Paused || job!=copyVersion || !Entries.Contains(item) ||
                 seq!=port.Sequence || (item.Picture!=null && image==null)){done(false);return;}
             bool copied=false;
             try
@@ -296,19 +338,32 @@ namespace HardwareBar
             catch(InvalidOperationException){}
             catch(ArgumentException){}
             catch(ThreadStateException){}
-            if(copied && Enabled && !suspended && job==copyVersion)Remember(item);
+            if(copied && Enabled && !suspended && !Paused && job==copyVersion)Remember(item);
             done(copied);
         }
     }
 
     internal sealed partial class BarTools
     {
+        internal void SetClipPrivacy(bool pause)
+        {
+            if(!Clips.Enabled)return;
+            Clips.SetPause(pause?Clips.NewDeadline:0);
+            Config.ClipPauseUntil=Clips.PausedUntil;
+            Config.Save();
+        }
+        internal void SyncClipPrivacy()
+        {
+            Clips.SetPause(Config.ClipPauseUntil);
+            Config.ClipPauseUntil=Clips.PausedUntil;
+        }
         internal bool SetClips(bool enabled,bool pictures,bool maskAll)
         {
             if(enabled && !Clips.Enable(true))return false;
             if(!enabled)Clips.Enable(false);
             Clips.Configure(pictures,maskAll);
             Config.RememberClips=enabled;
+            Config.ClipPauseUntil=Clips.PausedUntil;
             Config.ClipPictures=pictures;
             Config.MaskClips=maskAll;
             Config.Save();
@@ -339,7 +394,14 @@ namespace HardwareBar
         {
             if(closed || page!=Item.Clips)return;
             confirmClip=-1;
-            if(!features.Clips.Enabled && search!=null){search.Dispose();search=null;}
+            bool conceal=features.Clips.Paused || !features.Clips.Enabled;
+            if(conceal || features.Clips.Entries.Count==0 || features.Clips.MaskAll)
+            {
+                down=null;moving=false;hover=null;offset=0;
+                if(Capture)Capture=false;
+                parts.Clear();
+            }
+            if(conceal && search!=null){search.Dispose();search=null;}
             if(search!=null && (features.Clips.Entries.Count==0 || features.Clips.MaskAll))search.Clear();
             message=null;
             Build();
@@ -358,6 +420,23 @@ namespace HardwareBar
                     else message=null;
                     Build();if(search!=null)search.Focus();
                 });
+                return;
+            }
+            if(clips.Paused)
+            {
+                Block(120,(g,r,h)=>{
+                    Fill(g,r,13,Card);
+                    Symbol(g,"\uE72E",new Rectangle(r.X+10,r.Y+16,38,34),19,Blue);
+                    Label(g,"History paused",new Rectangle(r.X+48,r.Y+12,r.Width-143,40),16,Ink);
+                    Label(g,clips.PauseClock,new Rectangle(r.Right-93,r.Y+11,78,40),21,Blue,StringAlignment.Far);
+                    Label(g,"Earlier copies are hidden. Anything you",new Rectangle(r.X+16,r.Y+53,r.Width-27,24),14,Sub);
+                    Label(g,"copy now stays out of Windual.",new Rectangle(r.X+16,r.Y+75,r.Width-27,24),14,Sub);
+                    int width=Math.Max(1,(r.Width-32)*clips.RemainingSeconds/ClipHistory.PauseLength);
+                    Fill(g,new Rectangle(r.X+16,r.Bottom-13,r.Width-32,3),1,Line);
+                    Fill(g,new Rectangle(r.X+16,r.Bottom-13,width,3),1,Blue);
+                });
+                y+=9;
+                Choices(new[]{"Resume now","Restart 10 min"},-1,i=>features.SetClipPrivacy(i==1),37);
                 return;
             }
             if(search==null)
@@ -388,14 +467,19 @@ namespace HardwareBar
                 features.SetClips(i!=2,i==0?!clips.Pictures:clips.Pictures,i==1?!clips.MaskAll:clips.MaskAll);
             },34);
             var found=clips.Entries.Where(s=>s.Matches(search.Text,clips.MaskAll)).ToArray();
-            if(clips.Entries.Count>0)
-            {
-                Block(30,(g,r,h)=>{
-                    Label(g,"Click to copy  ·  "+clips.Entries.Count+" / "+ClipHistory.Limit,new Rectangle(r.X+4,r.Y,200,r.Height),12,Sub);
-                    Label(g,confirmClip==3?"Clear all?":"Clear history",new Rectangle(r.Right-105,r.Y,100,r.Height),13,h?Ink:Blue,StringAlignment.Far);
-                },p=>{if(p.X>=Body-105 && ConfirmClip(3)){offset=0;clips.Clear();}});
-                y+=4;
-            }
+            Block(38,(g,r,h)=>{
+                var pill=new Rectangle(r.X,r.Y+2,139,32);
+                Fill(g,pill,9,h?Bright:Card);
+                Symbol(g,"\uE769",new Rectangle(pill.X+5,pill.Y,27,pill.Height),14,Blue);
+                Label(g,"Pause 10 min",new Rectangle(pill.X+34,pill.Y,104,pill.Height),14,Blue);
+                Label(g,clips.Entries.Count+" / "+ClipHistory.Limit,new Rectangle(r.X+147,r.Y,65,r.Height),12,Sub,StringAlignment.Center);
+                if(clips.Entries.Count>0)
+                    Label(g,confirmClip==3?"Clear all?":"Clear history",new Rectangle(r.Right-105,r.Y,100,r.Height),13,h?Ink:Sub,StringAlignment.Far);
+            },p=>{
+                if(p.X<139){features.SetClipPrivacy(true);return;}
+                if(clips.Entries.Count>0 && p.X>=Body-105 && ConfirmClip(3)){offset=0;clips.Clear();}
+            });
+            y+=6;
             if(found.Length==0)Note(clips.Entries.Count==0?
                 (clips.Pictures?"Copy text or a picture to see it here.":"New text copies will appear here."):"No matching previews.");
             foreach(var entry in found)
@@ -420,7 +504,7 @@ namespace HardwareBar
         void CopyEntry(uint id)
         {
             features.Clips.Copy(id,ok=>{
-                if(closed || page!=Item.Clips || !features.Clips.Enabled)return;
+                if(closed || page!=Item.Clips || !features.Clips.Enabled || features.Clips.Paused)return;
                 if(ok && !Pinned){Close();return;}
                 message=ok?"Copied. Paste with Ctrl + V.":"Couldn’t copy. Try again.";
                 if(ok)offset=0;

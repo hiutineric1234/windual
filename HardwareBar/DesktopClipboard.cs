@@ -15,6 +15,7 @@ namespace HardwareBar
         {
             clipboardRuntime=true;
             Features.Clips.Enable(Config.RememberClips);
+            Features.SyncClipPrivacy();
             try{desktopLink=new DesktopLink(Features,dispatcher,ExitThread);}
             catch(System.ComponentModel.Win32Exception){}
         }
@@ -90,7 +91,7 @@ namespace HardwareBar
             Guid nonce=new Guid(token);
             int cmd=Marshal.ReadInt32(info.Data);
             uint id=unchecked((uint)Marshal.ReadInt32(info.Data,4));
-            if(cmd<0 || cmd>10 || nonce==Guid.Empty || ((cmd==5 || cmd==6)!=(id!=0)))return;
+            if(cmd<0 || cmd>12 || nonce==Guid.Empty || ((cmd==5 || cmd==6)!=(id!=0)))return;
             if(cmd==0)
             {
                 Disconnect();target=m.WParam;
@@ -116,7 +117,13 @@ namespace HardwareBar
         {
             var clips=tools.Clips;
             copied=0;failed=false;
-            if(cmd==1 || cmd==9)failed=!tools.SetClips(true,cmd==1,clips.MaskAll);
+            if(cmd==11 || cmd==12)
+            {
+                if(!clips.Enabled)failed=true;
+                else tools.SetClipPrivacy(cmd==11);
+            }
+            else if(clips.Paused){Queue();return;}
+            else if(cmd==1 || cmd==9)failed=!tools.SetClips(true,cmd==1,clips.MaskAll);
             else if(!clips.Enabled){Queue();return;}
             else switch(cmd)
             {
@@ -126,7 +133,7 @@ namespace HardwareBar
                 case 5:
                     Guid session=key;
                     clips.Copy(id,ok=>{
-                        if(disposed || session!=key || !clips.Enabled)return;
+                        if(disposed || session!=key || !clips.Enabled || clips.Paused)return;
                         copied=ok?id:0;failed=!ok;Queue();
                     });
                     return;
@@ -174,8 +181,16 @@ namespace HardwareBar
             using(var stream=new MemoryStream())
             using(var w=new BinaryWriter(stream))
             {
-                w.Write(1);w.Write(challenge.ToByteArray());w.Write(key.ToByteArray());
+                // Version 2 is a pause notice. It has no row IDs, labels,
+                // timestamps, thumbnails or item counts from the private list.
+                bool paused=enabled && clips.Paused;
+                w.Write(paused?2:1);w.Write(challenge.ToByteArray());w.Write(key.ToByteArray());
                 w.Write((enabled?1:0)|(clips.Pictures?2:0)|(clips.MaskAll?4:0)|(failed?8:0));
+                if(paused)
+                {
+                    w.Write(0u);w.Write(0);w.Write(clips.RemainingSeconds);
+                    w.Flush();return stream.ToArray();
+                }
                 w.Write(copied);w.Write(enabled?clips.Entries.Count:0);
                 if(enabled)foreach(var row in clips.Entries)
                 {

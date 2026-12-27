@@ -92,6 +92,7 @@ pub enum Action {
     Tool(Tool),
     Color(usize),
     Weight,
+    Padding(u8),
     Undo,
     Redo,
     Save,

@@ -18,7 +18,7 @@ pub enum Tool {
     Arrow,
     Box,
     Text,
-    Cover,
+    Redact,
 }
 pub const TOOLS: [(Tool, char, &str); 6] = [
     (Tool::Crop, '\u{e7a8}', "Crop"),
@@ -26,18 +26,20 @@ pub const TOOLS: [(Tool, char, &str); 6] = [
     (Tool::Arrow, '\u{e74a}', "Arrow"),
     (Tool::Box, '\u{e739}', "Box"),
     (Tool::Text, '\u{e8d2}', "Text"),
-    (Tool::Cover, '\u{e73b}', "Cover"),
+    (Tool::Redact, '\u{e72e}', "Redact"),
 ];
 pub const COLORS: [Color; 6] = [
     0xffff587c, 0xffffc95c, 0xff65f6be, 0xff71b5ff, 0xffffffff, 0xff0b0b10,
 ];
 pub type XY = (f32, f32);
+const REDACTION: Color = 0xff12121a;
 #[derive(Clone)]
 pub struct Mark {
     pub tool: Tool,
     pub points: Vec<XY>,
     pub color: Color,
     pub weight: f32,
+    pub padding: u8,
     pub text: String,
 }
 impl Mark {
@@ -47,6 +49,7 @@ impl Mark {
             points: vec![at],
             color,
             weight,
+            padding: 0,
             text: String::new(),
         }
     }
@@ -67,6 +70,16 @@ impl Mark {
         let l = x.min(a).floor() as i32;
         let t = y.min(b).floor() as i32;
         Area::new(l, t, x.max(a).ceil() as i32 - l, y.max(b).ceil() as i32 - t)
+    }
+    fn redaction(&self) -> Area {
+        let b = self.bounds();
+        let margin = i32::from(self.padding.min(8));
+        Area::new(
+            b.x - margin,
+            b.y - margin,
+            b.w + 2 * margin,
+            b.h + 2 * margin,
+        )
     }
     pub fn paint(&self, p: &Canvas, offset: XY, scale: f32) {
         let (ox, oy) = offset;
@@ -99,9 +112,8 @@ impl Mark {
                 }
             }
             Tool::Box => p.stroke(r, 1., c, w),
-            Tool::Cover => {
-                // Opaque, pixel-aligned cover also in the exported bitmap.
-                let q = self.bounds();
+            Tool::Redact => {
+                let q = self.redaction();
                 p.fill(
                     rect(
                         ox + q.x as f32 * scale,
@@ -110,7 +122,7 @@ impl Mark {
                         q.h as f32 * scale,
                     ),
                     0.,
-                    0xff12121a,
+                    REDACTION,
                 );
             }
             Tool::Crop => {
@@ -253,6 +265,11 @@ impl Document {
                         return;
                     }
                 }
+                if m.tool == Tool::Redact
+                    && (b.w == 0 || b.h == 0 || m.points.first() == m.points.last())
+                {
+                    return;
+                }
                 if !matches!(m.tool, Tool::Pen | Tool::Text) && b.w + b.h < 2 {
                     return;
                 }
@@ -313,10 +330,13 @@ impl Document {
             image.h,
             &image.pixels,
         );
-        for item in &self.history[..self.cursor] {
-            if let Edit::Mark(m) = item {
-                if m.tool != Tool::Crop {
-                    m.paint(p, offset, scale);
+        // Redactions always cover the other annotations, even ones added later.
+        for mask in [false, true] {
+            for item in &self.history[..self.cursor] {
+                if let Edit::Mark(m) = item {
+                    if m.tool != Tool::Crop && (m.tool == Tool::Redact) == mask {
+                        m.paint(p, offset, scale);
+                    }
                 }
             }
         }
@@ -326,24 +346,61 @@ impl Document {
         }
         Ok(())
     }
+    fn masks(&self) -> impl Iterator<Item = Area> + '_ {
+        self.history[..self.cursor].iter().filter_map(|edit| {
+            let Edit::Mark(mark) = edit else {
+                return None;
+            };
+            if mark.tool != Tool::Redact {
+                return None;
+            }
+            let b = mark.redaction();
+            let clipped = self.crop.drag((b.x, b.y), (b.right(), b.bottom()));
+            (clipped.w > 0 && clipped.h > 0).then(|| clipped.move_by(-self.crop.x, -self.crop.y))
+        })
+    }
+    pub fn redactions(&self) -> usize {
+        self.masks().count()
+    }
+    // Write every covered BGRA pixel directly, including its alpha byte.
+    // Round outward for previews so small masks survive downsampling.
+    fn flatten_masks(&self, image: &mut Image) {
+        let w = image.w as usize;
+        let h = image.h as usize;
+        let cw = self.crop.w as usize;
+        let ch = self.crop.h as usize;
+        for b in self.masks() {
+            let x0 = b.x as usize * w / cw;
+            let y0 = b.y as usize * h / ch;
+            let x1 = (b.right() as usize * w).div_ceil(cw);
+            let y1 = (b.bottom() as usize * h).div_ceil(ch);
+            for y in y0..y1 {
+                let row = &mut image.pixels[(y * w + x0) * 4..(y * w + x1) * 4];
+                row.as_chunks_mut::<4>().0.fill(REDACTION.to_le_bytes());
+            }
+        }
+    }
     pub fn rendered(&self, n: usize) -> Result<Image, String> {
         let src = self.frame(n)?;
-        if !self.history[..self.cursor]
+        let mut image = if self.history[..self.cursor]
             .iter()
-            .any(|e| matches!(e,Edit::Mark(m) if m.tool!=Tool::Crop))
+            .any(|e| matches!(e,Edit::Mark(m) if !matches!(m.tool,Tool::Crop|Tool::Redact)))
         {
-            return Ok(src.crop(self.crop));
-        }
-        let mut p = Canvas::new().map_err(|e| e.to_string())?;
-        p.begin(self.crop.w, self.crop.h, 96.)
-            .map_err(|e| e.to_string())?;
-        self.draw(&p, &src, self.crop.local().rect())?;
-        p.finish().map_err(|e| e.to_string())?;
-        Ok(Image {
-            w: self.crop.w as u32,
-            h: self.crop.h as u32,
-            pixels: p.pixels().to_vec(),
-        })
+            let mut p = Canvas::new().map_err(|e| e.to_string())?;
+            p.begin(self.crop.w, self.crop.h, 96.)
+                .map_err(|e| e.to_string())?;
+            self.draw(&p, &src, self.crop.local().rect())?;
+            p.finish().map_err(|e| e.to_string())?;
+            Image {
+                w: self.crop.w as u32,
+                h: self.crop.h as u32,
+                pixels: p.pixels().to_vec(),
+            }
+        } else {
+            src.crop(self.crop)
+        };
+        self.flatten_masks(&mut image);
+        Ok(image)
     }
     pub fn preview(&self, status: u32) -> Result<link::Preview, String> {
         if self.sticker {
@@ -368,12 +425,28 @@ impl Document {
             (w as f32 * scale).round().max(1.) as u32,
             (h as f32 * scale).round().max(1.) as u32,
         );
-        let src = self.frame(self.first)?;
         let mut p = Canvas::new().map_err(|e| e.to_string())?;
         p.begin(tw as i32, th as i32, 96.)
             .map_err(|e| e.to_string())?;
-        self.draw(&p, &src, rect(0., 0., tw as f32, th as f32))?;
+        let bounds = rect(0., 0., tw as f32, th as f32);
+        if self.redactions() > 0 {
+            // Resample the flattened image. Scaling the original first can
+            // blend a sensitive edge into an adjacent preview pixel.
+            let flat = self.rendered(self.first)?;
+            if !p.image(bounds, flat.w, flat.h, &flat.pixels) {
+                return Err("Could not render the edited preview.".into());
+            }
+        } else {
+            let src = self.frame(self.first)?;
+            self.draw(&p, &src, bounds)?;
+        }
         p.finish().map_err(|e| e.to_string())?;
+        let mut preview = Image {
+            w: tw,
+            h: th,
+            pixels: p.pixels().to_vec(),
+        };
+        self.flatten_masks(&mut preview);
         Ok(link::Preview {
             kind: link::Kind::Picture,
             id: self.id,
@@ -383,7 +456,7 @@ impl Document {
             th,
             status,
             duration: self.duration(),
-            pixels: p.pixels().to_vec(),
+            pixels: preview.pixels,
         })
     }
     pub fn encode_gif(&self) -> Result<Vec<u8>, String> {
@@ -573,7 +646,7 @@ mod tests {
                 .collect(),
         )
         .unwrap();
-        for (tool, x, y) in [(Tool::Crop, 116., 92.), (Tool::Cover, 24., 16.)] {
+        for (tool, x, y) in [(Tool::Crop, 116., 92.), (Tool::Redact, 24., 16.)] {
             let mut m = Mark::new(tool, (6., 5.), 0, 3.);
             m.extend((x, y));
             doc.apply(Edit::Mark(m));
@@ -626,7 +699,7 @@ mod tests {
         crop.extend((8., 5.));
         doc.apply(Edit::Mark(crop));
         assert_eq!(doc.crop, Area::new(8, 5, 80, 85));
-        let mut cover = Mark::new(Tool::Cover, (8., 5.), 0, 2.);
+        let mut cover = Mark::new(Tool::Redact, (8., 5.), 0, 2.);
         cover.extend((14., 10.));
         doc.apply(Edit::Mark(cover));
         assert_eq!(&doc.rendered(0).unwrap().pixels[..4], &[26, 18, 18, 255]);

@@ -20,6 +20,7 @@ pub struct Editor {
     pub tool: Tool,
     pub color: usize,
     pub weight: usize,
+    pub padding: u8,
     pub frame: usize,
     pub playing: bool,
     pub saved: u32,
@@ -47,6 +48,7 @@ impl Editor {
             tool: Tool::Arrow,
             color: 0,
             weight: 1,
+            padding: 4,
             frame,
             playing: false,
             saved: 0,
@@ -95,6 +97,15 @@ impl Editor {
     pub fn tick_needed(&self) -> bool {
         self.playing || self.note.is_some()
     }
+    pub fn export_guard(&self) -> Option<&'static str> {
+        if matches!(&self.gesture, Some(Gesture::Draw(m)) if m.tool == Tool::Redact) {
+            Some("Finish dragging the redaction before copying or saving.")
+        } else if self.tool == Tool::Redact && self.doc.redactions() == 0 {
+            Some("Draw a redaction or switch tools before copying or saving.")
+        } else {
+            None
+        }
+    }
     pub fn key_action(&mut self, a: Action) {
         if self.busy {
             return;
@@ -102,7 +113,18 @@ impl Editor {
         match a {
             Action::Tool(tool) => {
                 self.tool = tool;
+                self.note = None;
                 self.play(false);
+            }
+            Action::Padding(px) if matches!(px, 0 | 4 | 8) => {
+                self.padding = px;
+                self.notify(if px == 0 {
+                    "Next redaction fits the selection."
+                } else if px == 4 {
+                    "Next redaction adds 4 px on every side."
+                } else {
+                    "Next redaction adds 8 px on every side."
+                });
             }
             Action::Weight => {
                 self.weight = (self.weight + 1) % 3;
@@ -203,12 +225,12 @@ impl Editor {
             if self.tool == Tool::Text {
                 self.writing = Some(xy);
             } else {
-                self.gesture = Some(Gesture::Draw(Mark::new(
-                    self.tool,
-                    xy,
-                    COLORS[self.color],
-                    self.stroke(),
-                )));
+                let mut mark = Mark::new(self.tool, xy, COLORS[self.color], self.stroke());
+                if self.tool == Tool::Redact {
+                    mark.padding = self.padding;
+                    self.note = None;
+                }
+                self.gesture = Some(Gesture::Draw(mark));
             }
         }
     }
@@ -253,7 +275,12 @@ impl Editor {
                 if mark.tool == Tool::Crop {
                     self.fit();
                 }
+                let redact = mark.tool == Tool::Redact;
+                let previous = self.doc.revision;
                 self.doc.apply(Edit::Mark(mark));
+                if redact && self.doc.revision == previous {
+                    self.notify("Drag a rectangle over the area to hide.");
+                }
             }
             Some(Gesture::Scrub(1 | 2, a, b)) => self.doc.apply(Edit::Trim(a, b)),
             _ => {}
@@ -470,6 +497,25 @@ impl Editor {
                 self.doc.crop.h
             )
         };
+        let masks = self.doc.redactions();
+        let format = if masks == 0 {
+            format
+        } else {
+            format!(
+                "{}   ·   {} redaction{}",
+                if video {
+                    if self.doc.sticker {
+                        "WebP"
+                    } else {
+                        "GIF"
+                    }
+                } else {
+                    "PNG"
+                },
+                masks,
+                if masks == 1 { "" } else { "s" }
+            )
+        };
         let free = w - left - if video { 364. } else { 240. };
         if free > 130. {
             p.label(rect(left, 10., free, 37.), &format, 13.5, 560, MUTED, 0);
@@ -513,24 +559,45 @@ impl Editor {
                 .button(p, r, Action::Tool(*tool), *icon, label, *tool == self.tool);
         }
         let x = 16. + 6. * tool_w + 9.;
-        for (i, color) in COLORS.iter().enumerate() {
-            let r = rect(x + i as f32 * 28., 69., 28., 34.);
-            let action = Action::Color(i);
-            self.ui.hits.push((r, action));
-            if self.ui.hot == Some(action) || self.color == i {
-                p.dot(
-                    r.cx(),
-                    r.cy(),
-                    12.,
-                    if self.color == i { INK } else { MUTED },
+        if self.tool == Tool::Redact {
+            // A fixed opaque fill is deliberate. Apply the margin in source
+            // pixels regardless of display DPI or canvas zoom.
+            let space = (w - x - 112.).min(274.);
+            let step = (space - 60.) / 3.;
+            p.label(rect(x, 68., 56., 36.), "Margin", 13., 520, MUTED, 1);
+            for (i, (px, name)) in [(0, "Exact"), (4, "+4 px"), (8, "+8 px")]
+                .into_iter()
+                .enumerate()
+            {
+                self.ui.button(
+                    p,
+                    rect(x + 60. + i as f32 * step, 68., step - 4., 36.),
+                    Action::Padding(px),
+                    ' ',
+                    name,
+                    self.padding == px,
                 );
             }
-            p.dot(r.cx(), r.cy(), 10.5, DARK);
-            p.dot(r.cx(), r.cy(), 8.7, *color);
+        } else {
+            for (i, color) in COLORS.iter().enumerate() {
+                let r = rect(x + i as f32 * 28., 69., 28., 34.);
+                let action = Action::Color(i);
+                self.ui.hits.push((r, action));
+                if self.ui.hot == Some(action) || self.color == i {
+                    p.dot(
+                        r.cx(),
+                        r.cy(),
+                        12.,
+                        if self.color == i { INK } else { MUTED },
+                    );
+                }
+                p.dot(r.cx(), r.cy(), 10.5, DARK);
+                p.dot(r.cx(), r.cy(), 8.7, *color);
+            }
+            let weight = rect(x + 175., 68., 41., 36.);
+            self.ui.button(p, weight, Action::Weight, ' ', " ", false);
+            p.dot(weight.cx(), weight.cy(), [2., 3.8, 6.5][self.weight], INK);
         }
-        let weight = rect(x + 175., 68., 41., 36.);
-        self.ui.button(p, weight, Action::Weight, ' ', " ", false);
-        p.dot(weight.cx(), weight.cy(), [2., 3.8, 6.5][self.weight], INK);
         for (i, a) in [Action::Undo, Action::Redo].into_iter().enumerate() {
             let r = rect(w - 100. + i as f32 * 44., 68., 40., 36.);
             let icon = if i == 0 { '\u{e7a7}' } else { '\u{e7a6}' };
@@ -579,7 +646,15 @@ impl Editor {
                 Tool::Arrow => "Drag to point. Scroll to zoom. Middle-drag to pan.",
                 Tool::Box => "Drag to outline an area.",
                 Tool::Text => "Click to type. Press Enter to apply.",
-                Tool::Cover => "Drag a solid cover over information you want to hide.",
+                Tool::Redact if video => {
+                    "Drag to hide an area on every frame. Ctrl + Z undoes a redaction."
+                }
+                Tool::Redact if masks > 0 => {
+                    "Copy and Save as replace covered pixels. Ctrl + Z undoes a redaction."
+                }
+                Tool::Redact => {
+                    "Drag over sensitive details. Margin adds space around each new box."
+                }
             }
         };
         p.label(
