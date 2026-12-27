@@ -1,0 +1,414 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace HardwareBar
+{
+    internal static class Program
+    {
+        [STAThread]
+        static void Main(string[] args)
+        {
+            Host.Init();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            if(args.Contains("--enable-startup")) { Startup.Set(true);return; }
+            bool pair=args.Contains("--windual");
+            if(pair && !Windual.Launch(false))
+                MessageBox.Show("Luma could not start. Hardware Bar is still available.","Windual");
+            bool first;
+            using(var music=new EventWaitHandle(false,EventResetMode.AutoReset,DesktopPlayer.MusicEvent))
+            using(var settings=new EventWaitHandle(false,EventResetMode.AutoReset,Windual.SettingsEvent))
+            using(var activation=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HardwareBar_Show_97a51",out first))
+            {
+                if(args.Contains("--settings"))settings.Set();
+                if(args.Contains("--music"))music.Set();
+                if(!first){
+                    if(!args.Contains("--settings") && !args.Contains("--music") && !pair)activation.Set();
+                    return;
+                }
+                using(var c=new Controller(activation,true,settings,music)) Application.Run(c);
+            }
+        }
+        internal static Reading Sample(WindowsStats windows,GpuStats gpu)
+        {
+            Reading data=new Reading();
+            try {
+                windows.Sample();
+                data.Cpu=windows.Cpu;data.Ram=windows.RamUsed;data.Total=windows.RamTotal;
+                data.Down=windows.Download;data.Up=windows.Upload;data.Read=windows.DiskRead;data.Write=windows.DiskWrite;
+            } catch (Exception) { } // Keep controls available when a performance provider disappears.
+            try {
+                gpu.Sample();data.AppGpu=gpu.Shares;data.Gpu=gpu.Load;data.Vram=gpu.VramUsed;data.Capacity=gpu.VramTotal;data.Adapter=gpu.Name;
+                data.Heat=gpu.Temperature;data.Fan=gpu.Fan;data.Clock=gpu.Clock;
+            } catch (Exception) { }
+            if(!Volume.Read(out data.Level,out data.Muted))data.Level=-1;
+            data.Language=Host.Language();
+            return data;
+        }
+    }
+
+    internal sealed partial class Controller : ApplicationContext
+    {
+        public Settings Config=Settings.Load();
+        public Reading Current=new Reading();
+        readonly EventWaitHandle activation,musicRequest;
+        readonly DesktopPlayer desktopPlayer;
+        readonly ManualResetEvent stop=new ManualResetEvent(false);
+        readonly Thread worker;
+        readonly DesktopScan desktop=new DesktopScan();
+        readonly AutoResetEvent samplingChange=new AutoResetEvent(false);
+        volatile bool paused,appDemand;
+        readonly System.Windows.Forms.Timer pulse=new System.Windows.Forms.Timer {Interval=500};
+        readonly List<Toolbar> bars=new List<Toolbar>();
+        readonly NotifyIcon tray=new NotifyIcon();
+        readonly Control dispatcher=new Control();
+        ContextMenuStrip menu;
+        readonly List<Flyout> panels=new List<Flyout>();
+        internal readonly BarTools Features;
+        IntPtr previousWindow;
+        Reading incoming;
+        volatile int refresh, reposition;
+        long lastTime=-1;
+        bool hidden, disposed;
+        readonly FeedbackPlayer feedback=new FeedbackPlayer();
+        public Controller(EventWaitHandle show,bool liveSound=false,EventWaitHandle request=null,EventWaitHandle music=null)
+        {
+            activation=show;
+            settingsRequest=request;
+            dispatcher.CreateControl();
+            Features=new BarTools(Config);
+            musicRequest=music;
+            if(music!=null)desktopPlayer=new DesktopPlayer(Features,OpenMusicFromDesktop);
+            Features.Repaint=Restyle;
+            if(liveSound)Features.PlaySound=cue=>{if(!disposed && !chime.IsPlaying)feedback.Play(cue,Config.InterfaceLevel);};
+            InitializeAlerts();
+            Theme.Current=Config;
+            if(Config.RememberClips)Features.Clips.Enable(true);
+            tray.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            tray.Text="Hardware Bar";
+            tray.MouseClick+=(o,e)=>{if(e.Button==MouseButtons.Right) ShowMenu(Cursor.Position); else if(e.Button==MouseButtons.Left)Toggle();};
+            tray.Visible=true;
+            SystemEvents.DisplaySettingsChanged+=DisplayChanged;
+            SystemEvents.UserPreferenceChanged+=PreferenceChanged;
+            SystemEvents.PowerModeChanged+=PowerChanged;
+            SystemEvents.SessionSwitch+=SessionChanged;
+            LoadPins();
+            Rebuild();
+            pulse.Tick+=Tick; pulse.Start();
+            worker=new Thread(Sampling) { Name="Hardware counters",IsBackground=true };
+            worker.Start();
+        }
+        void Sampling()
+        {
+            using(var win=new WindowsStats())
+            using(var gpu=new GpuStats())
+            {
+                bool first=true;
+                var signals=new WaitHandle[]{stop,samplingChange};
+                do {
+                    if(paused)
+                    {
+                        if(WaitHandle.WaitAny(signals)==0)break;
+                        first=true;
+                        continue;
+                    }
+                    gpu.IncludeApps=appDemand;
+                    Interlocked.Exchange(ref incoming,Program.Sample(win,gpu));
+                    if(WaitHandle.WaitAny(signals,first?650:refresh*1000)==0)break;
+                    first=false;
+                }while(true);
+            }
+        }
+        void DisplayChanged(object sender,EventArgs e)
+        {
+            if(disposed)return;
+            try{dispatcher.BeginInvoke((Action)delegate{if(!disposed){Studio.Interrupt();RepositionSoon();}});}
+            catch(InvalidOperationException){}
+        }
+        void PreferenceChanged(object sender,UserPreferenceChangedEventArgs e)
+        {
+            if(disposed)return;
+            try
+            {
+                dispatcher.BeginInvoke((Action)delegate {
+                    if(!disposed && WindowsGlass.Refresh() && Config.Glass)Restyle();
+                });
+            }
+            catch(InvalidOperationException){}
+        }
+        void PowerChanged(object sender,PowerModeChangedEventArgs e) {if(e.Mode==PowerModes.Resume)RepositionSoon();}
+        void SessionChanged(object sender,SessionSwitchEventArgs e)
+        {
+            if(e.Reason==SessionSwitchReason.SessionLock && !disposed)
+                try{dispatcher.BeginInvoke((Action)delegate{if(!disposed){Studio.Interrupt();Features.Clips.Clear();}});}
+                catch(InvalidOperationException){}
+        }
+        public void RepositionSoon(){reposition=2;}
+        void Tick(object sender,EventArgs e)
+        {
+            if(activation.WaitOne(0)){hidden=false;Rebuild();}
+            if(musicRequest!=null && musicRequest.WaitOne(0))OpenMusicFromDesktop();
+            if(desktopPlayer!=null)desktopPlayer.Poll();
+            if(settingsRequest!=null && settingsRequest.WaitOne(0))OpenSettingsFromLuma();
+            if(reposition>0 && --reposition==0) Rebuild();
+            UpdateDesktop(desktop.Read(Features.Game.Adjustment.Window));
+        }
+        internal bool SamplingPaused {get{return paused;}}
+        internal void UpdateDesktop(DesktopState windows)
+        {
+            bool requested=panels.Any(p=>p.NeedsAppUsage);
+            if(appDemand!=requested){appDemand=requested;if(requested)samplingChange.Set();else Current.AppGpu=null;}
+            var game=Features.Game;
+            game.Update(windows,Config.Gaming,game.Now);
+            bool suspend=game.Quiet && (hidden ||
+                (Config.HideFullscreen && bars.All(b=>windows.Covered.Contains(b.Target.Bounds))));
+            if(paused!=suspend)
+            {
+                paused=suspend;samplingChange.Set();
+                if(paused)tray.Text="Hardware Bar   ·   Game + video";
+            }
+            var timer=Features.Timer;
+            timer.Check();
+            var next=Interlocked.Exchange(ref incoming,null);
+            if(next!=null && !paused)
+            {
+                Current=next;
+                Features.Trends.Add(next);
+                tray.Text="Hardware Bar   CPU "+Reading.N(next.Cpu,"0","%")+"   GPU "+Reading.N(next.Gpu,"0","%")+"   "+Reading.N(next.Heat,"0","°C");
+            }
+            long time=DateTime.Now.Ticks/(Config.ShowSeconds?TimeSpan.TicksPerSecond:TimeSpan.TicksPerMinute);
+            foreach(var bar in bars)
+            {
+                bool show=!hidden && !(Config.HideFullscreen && windows.Covered.Contains(bar.Target.Bounds));
+                if(bar.Visible!=show)
+                {
+                    foreach(var panel in panels.Where(w=>w.SourceBar==bar).ToArray())
+                    {
+                        if(panel.Pinned)panel.ShowPinned(show);
+                        else if(!show)panel.Close();
+                    }
+                    if(!show && notice!=null && notice.Bar==bar)HideNotice();
+                    bar.Visible=show;
+                }
+                if(show && (next!=null || time!=lastTime))bar.Invalidate();
+                else if(show && timer.State==Countdown.Stage.Running)bar.RedrawTimer();
+            }
+            lastTime=time;
+        }
+        void Toggle()
+        {
+            ClosePanel();
+            hidden=!hidden;
+            if(hidden)HideNotice();
+            foreach(var bar in bars)bar.Attach(!hidden);
+            foreach(var panel in panels.ToArray())panel.ShowPinned(!hidden && panel.SourceBar.Visible);
+        }
+        void OpenMusicFromDesktop()
+        {
+            if(disposed || bars.Count==0)return;
+            var existing=panels.FirstOrDefault(p=>p.SourceItem==Item.Music && p.Visible);
+            if(existing!=null){existing.ReturnToRoot();existing.Activate();return;}
+            var bar=bars.FirstOrDefault(b=>b.Target.DeviceName==Config.Preferred().DeviceName)??bars.First();
+            if(hidden)Toggle();
+            OpenPanel(bar,Item.Music,bar.AnchorFor(bar.FindButton(Item.Music)));
+        }
+        void Rebuild()
+        {
+            HideNotice();
+            ClosePanel(true);
+            Theme.Current=Features.Config=Config;
+            Features.Clips.Enable(Config.RememberClips);
+            foreach(var bar in bars)bar.Dispose();
+            bars.Clear();
+            refresh=Config.Seconds;
+            foreach(var screen in Config.Both?Screen.AllScreens:new[]{Config.Preferred()})
+            {
+                var bar=new Toolbar(this,screen);
+                bars.Add(bar);
+                bar.Attach(!hidden);
+            }
+        }
+        public void SavePositions()
+        {
+            Config.Save();
+            foreach(var bar in bars)bar.Place();
+        }
+        void Restyle()
+        {
+            foreach(var bar in bars)bar.Place();
+            foreach(var window in panels.ToArray())window.Restyle();
+        }
+        public void ClosePanel(bool all=false)
+        {
+            foreach(var window in panels.ToArray())
+                if(all || !window.Pinned)window.Close();
+        }
+        public void OpenPanel(Toolbar bar,Item item,PanelAnchor anchor)
+        {
+            var existing=panels.FirstOrDefault(f=>f.SourceBar==bar && f.SourceItem==item);
+            var currentWindow=Host.GetForegroundWindow();
+            if(!panels.Any(f=>f.Handle==currentWindow))previousWindow=currentWindow;
+            ClosePanel();
+            if(existing!=null)
+            {
+                if(!existing.IsDisposed && existing.Pinned)
+                {
+                    existing.ReturnToRoot();
+                    existing.BringToFront();existing.Activate();Features.Feedback(FeedbackCue.Open);
+                }
+                else Features.Feedback(FeedbackCue.Back);
+                return;
+            }
+            var window=new Flyout(anchor,item,()=>Current,Config.ShowSeconds,Pins,previousWindow,Features);
+            window.SelectTool=ToggleTool;
+            window.AddApp=p=>EditLink(null,p);
+            window.SourceBar=bar;window.SourceItem=item;
+            panels.Add(window);
+            window.FormClosed+=delegate{panels.Remove(window);if(!bar.IsDisposed)bar.Invalidate();};
+            window.Show();
+            if(!window.IsDisposed){window.Activate();bar.Invalidate();Features.Feedback(FeedbackCue.Open);}
+        }
+        internal bool PanelOpen(Toolbar bar,Item item)
+        {
+            return panels.Any(f=>f.SourceBar==bar && f.SourceItem==item && f.Visible);
+        }
+        void OpenAt(Point p,Item item)
+        {
+            dispatcher.BeginInvoke((Action)delegate{
+                if(hidden)Toggle();
+                var screen=Screen.FromPoint(p);
+                var bar=bars.FirstOrDefault(b=>b.Target.DeviceName==screen.DeviceName)??bars.First();
+                OpenPanel(bar,item,bar.AnchorFor(bar.FindButton(item)));
+            });
+        }
+        void Change(Action change, bool screens=false)
+        {
+            change();Config.Save();hidden=false;
+            dispatcher.BeginInvoke((Action)delegate {
+                if(screens) Rebuild();
+                else {refresh=Config.Seconds;foreach(var bar in bars)bar.Attach(true);}
+            });
+        }
+        static ToolStripMenuItem Add(ToolStripItemCollection into,string text,Action click=null,bool check=false)
+        {
+            var item=new ToolStripMenuItem(text) {Checked=check,Padding=new Padding(2,4,2,4)};
+            if(click!=null)item.Click+=delegate {click();};
+            into.Add(item);
+            return item;
+        }
+        static readonly Dictionary<Item,string> Names=new Dictionary<Item,string> {
+            {Item.Net,"Network speed"},{Item.Disk,"Disk read and write"},{Item.Ram,"Memory use"},{Item.Cpu,"CPU load"},
+            {Item.Gpu,"GPU load"},{Item.Vram,"Video memory"},{Item.Heat,"GPU temperature"},{Item.Fan,"GPU fan speed"},
+            {Item.Bluetooth,"Bluetooth"},{Item.Wifi,"Wi-Fi"},{Item.Display,"Display"},{Item.Sound,"Sound"},
+            {Item.Eject,"Remove hardware"},{Item.Input,"Keyboard layouts"},
+            {Item.Quick,"Toolbar settings"},{Item.Date,"Date and time"} };
+        void ButtonMenu(ToolStripItemCollection items,Item[] group)
+        {
+            foreach(var key in group)
+                Add(items,Names[key],()=>ToggleButton(key),!Config.Hidden.Contains(key));
+        }
+        public void ShowMenu(Point p,Shortcut pin=null)
+        {
+            ClosePanel();
+            if(menu!=null)menu.Dispose();
+            menu=BarMenuRenderer.CreateMenu();
+            var root=menu.Items;
+            if(pin!=null)
+            {
+                Add(root,SafeTitle(pin)).Enabled=false;
+                PinCommands(root,pin,p);
+                menu.Show(p);
+                return;
+            }
+            Add(root,"Hardware Bar").Enabled=false;
+            var data=Add(root,"Hardware").DropDownItems;
+            ButtonMenu(data,ToolbarGroups.Hardware);
+            data.Add(new ToolStripSeparator());
+            var rate=Add(data,"Refresh interval").DropDownItems;
+            foreach(int n in new[]{1,2,5})Add(rate,n+(n==1?" second":" seconds"),()=>Change(()=>Config.Seconds=n),Config.Seconds==n);
+            var launch=Add(root,"Shortcuts").DropDownItems;
+            LaunchMenu(launch,p);
+            CameraProviders(Add(launch,"Screenshot tool").DropDownItems);
+            var controls=Add(root,"Controls").DropDownItems;
+            ButtonMenu(controls,ToolbarGroups.Controls);
+            controls.Add(new ToolStripSeparator());
+            Add(controls,"Show seconds",()=>Change(()=>{ Config.ShowSeconds=!Config.ShowSeconds;
+                if(Config.ShowSeconds)Config.Hidden.Remove(Item.Date); }),Config.ShowSeconds);
+            root.Add(new ToolStripSeparator());
+            if(Windual.Available)Add(root,"Desktop widgets…",Windual.OpenWidgets);
+            Add(root,"Appearance && effects…",()=>OpenAt(p,Item.Appearance));
+            var monitors=Add(root,"Show on").DropDownItems;
+            foreach(var s in Screen.AllScreens)
+            {
+                Screen source=s;
+                Add(monitors,Host.DisplayName(s),()=>Change(()=>{Config.Target=Monitors.Id(source);Config.Both=false;},true),
+                    !Config.Both && s.DeviceName==Config.Preferred().DeviceName);
+            }
+            Add(monitors,"All displays",()=>Change(()=>Config.Both=true,true),Config.Both);
+            var pos=Add(root,"Position").DropDownItems;
+            foreach(var edge in new[]{BarEdge.Top,BarEdge.Left,BarEdge.Right})
+                Add(pos,edge==BarEdge.Top?"Top  ·  Full width":edge+"  ·  Full height",
+                    ()=>Change(()=>{Config.FullWidth=true;Config.Edge=edge;}),Config.FullWidth && Config.Edge==edge);
+            pos.Add(new ToolStripSeparator());
+            var floating=Add(pos,"Floating").DropDownItems;
+            foreach(string side in new[]{"Top left","Top center","Top right","Bottom left","Bottom center","Bottom right"})
+            {
+                double x=side.EndsWith("left")?0:side.EndsWith("right")?1:0.5, y=side.StartsWith("Top")?0:1;
+                Add(floating,side,()=>Change(()=>{Config.FullWidth=false;Config.X=x;Config.Y=y;}),
+                    !Config.FullWidth && Config.X==x && Config.Y==y);
+            }
+            if(Config.FullWidth && Config.Edge==BarEdge.Top)
+            {
+                var align=Add(root,"Top bar alignment").DropDownItems;
+                foreach(var a in new[]{BarAlignment.Split,BarAlignment.Left,BarAlignment.Right})
+                    Add(align,a==BarAlignment.Split?"Readings left, controls right":a.ToString(),()=>Change(()=>Config.Alignment=a),Config.Alignment==a);
+            }
+            var size=Add(root,"Size").DropDownItems;
+            foreach(int pct in new[]{85,100,115,130})Add(size,pct+"%",()=>Change(()=>Config.Zoom=pct),Config.Zoom==pct);
+            root.Add(new ToolStripSeparator());
+            Add(root,"Close pinned panels",()=>ClosePanel(true)).Enabled=panels.Any(f=>f.Pinned);
+            Add(root,"Always on top",()=>Change(()=>Config.OnTop=!Config.OnTop),Config.OnTop);
+            Add(root,"Hide over full-screen apps",()=>Change(()=>Config.HideFullscreen=!Config.HideFullscreen),Config.HideFullscreen);
+            Add(root,"Start with Windows",()=>{
+                try{Startup.Set(!Startup.Enabled);}
+                catch(Exception ex){MessageBox.Show(ex.Message,"Hardware Bar");}
+            },Startup.Enabled);
+            Add(root,"Reset layout",()=>Change(()=>Config=new Settings(),true));
+            root.Add(new ToolStripSeparator());
+            Add(root,hidden?"Show toolbar":"Hide toolbar",Toggle);
+            Add(root,"Exit Hardware Bar",()=>dispatcher.BeginInvoke((Action)ExitThread));
+            menu.Show(p);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing && !disposed)
+            {
+                disposed=true;
+                stop.Set();pulse.Stop();pulse.Dispose();
+                SystemEvents.DisplaySettingsChanged-=DisplayChanged;
+                SystemEvents.UserPreferenceChanged-=PreferenceChanged;
+                SystemEvents.PowerModeChanged-=PowerChanged;
+                SystemEvents.SessionSwitch-=SessionChanged;
+                foreach(var panel in panels.ToArray())panel.Dispose();
+                if(desktopPlayer!=null)desktopPlayer.Dispose();
+                Studio.Dispose();DisposeAlerts();feedback.Dispose();
+                Features.Dispose();
+                if(menu!=null)menu.Dispose();
+                tray.Visible=false;tray.Dispose();
+                foreach(var bar in bars)bar.Dispose();
+                foreach(var link in Pins)if(link.Icon!=null)link.Icon.Dispose();
+                bars.Clear();
+                dispatcher.Dispose();
+                if(worker.Join(300)){stop.Dispose();samplingChange.Dispose();}
+            }
+            base.Dispose(disposing);
+        }
+    }
+}

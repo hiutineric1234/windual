@@ -1,0 +1,109 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+namespace HardwareBar
+{
+    internal static class ShortcutIcon
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct FileInfo
+        {
+            public IntPtr Icon;
+            public int Index;
+            public uint Attributes;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string DisplayName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string TypeName;
+        }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern UIntPtr SHGetFileInfoW(string path, uint attrs, out FileInfo result, uint size, uint flags);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+        [DllImport("ole32.dll")] static extern int CoInitializeEx(IntPtr reserved, uint mode);
+        [DllImport("ole32.dll")] static extern void CoUninitialize();
+
+        // Read shortcut metadata only. Never call Resolve, execute a verb or save the link.
+        [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellLinkW
+        {
+            void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, IntPtr find, uint flags);
+            // Unused slots in the native interface preceding GetIconLocation.
+            void GetIDList(); void SetIDList(); void GetDescription(); void SetDescription();
+            void GetWorkingDirectory(); void SetWorkingDirectory(); void GetArguments(); void SetArguments();
+            void GetHotkey(); void SetHotkey(); void GetShowCmd(); void SetShowCmd();
+            void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, out int index);
+        }
+
+        static bool Local(string path)
+        {
+            if (String.IsNullOrWhiteSpace(path)) return false;
+            path = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')).Replace('/', '\\');
+            if (path.Length < 3 || path[1] != ':' || path[2] != '\\' || path.IndexOf(':', 2) >= 0) return false;
+            var kind = new DriveInfo(path.Substring(0, 3)).DriveType;
+            if (kind != DriveType.Fixed && kind != DriveType.Removable && kind != DriveType.CDRom) return false;
+            var ext = Path.GetExtension(path);
+            return !ext.Equals(".url", StringComparison.OrdinalIgnoreCase) &&
+                   !ext.Equals(".website", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static bool LocalShortcut(string file)
+        {
+            object link = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+            try
+            {
+                ((IPersistFile)link).Load(file, 0);
+                var data = (IShellLinkW)link;
+                var path = new StringBuilder(260);
+                data.GetPath(path, path.Capacity, IntPtr.Zero, 4); // SLGP_RAWPATH
+                if (!Local(path.ToString()) || path.ToString().EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                int index;
+                path.Clear();
+                data.GetIconLocation(path, path.Capacity, out index);
+                return path.Length == 0 || Local(path.ToString());
+            }
+            finally { Marshal.ReleaseComObject(link); }
+        }
+
+        // Call on the worker. The caller owns the returned bitmap, including after HICON disposal.
+        public static Bitmap Load(string target)
+        {
+            bool initialized = false;
+            FileInfo info = new FileInfo();
+            Bitmap copy = null;
+            try
+            {
+                if (!Local(target)) return null;
+                string path = Path.GetFullPath(Environment.ExpandEnvironmentVariables(target.Trim().Trim('"')));
+                if (path.Length >= 260 || (!File.Exists(path) && !Directory.Exists(path))) return null;
+                initialized = CoInitializeEx(IntPtr.Zero, 0) >= 0;
+                if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && !LocalShortcut(path)) return null;
+                const uint LargeIcon = 0x100; // SHGFI_ICON | SHGFI_LARGEICON
+                if (SHGetFileInfoW(path, 0, out info, (uint)Marshal.SizeOf(typeof(FileInfo)), LargeIcon) == UIntPtr.Zero ||
+                    info.Icon == IntPtr.Zero) return null;
+                using (Icon shellIcon = Icon.FromHandle(info.Icon))
+                using (Bitmap source = shellIcon.ToBitmap())
+                {
+                    copy = new Bitmap(32, 32, PixelFormat.Format32bppPArgb);
+                    using (Graphics g = Graphics.FromImage(copy))
+                    {
+                        g.CompositingMode = CompositingMode.SourceCopy;
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(source, new Rectangle(0, 0, 32, 32), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel);
+                    }
+                    return copy;
+                }
+            }
+            catch (Exception) { if (copy != null) copy.Dispose(); return null; }
+            finally
+            {
+                if (info.Icon != IntPtr.Zero) DestroyIcon(info.Icon);
+                if (initialized) CoUninitialize();
+            }
+        }
+    }
+}

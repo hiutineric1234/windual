@@ -1,0 +1,488 @@
+use crate::library::Library;
+use serde::{Deserialize, Serialize};
+
+/// Positions are saved as signed physical screen coordinates. The desktop
+/// origin is not necessarily on the same screen as the Windows primary monitor.
+pub type Bounds = [i32; 4];
+pub const BAR: f32 = 32.;
+pub const GAP: i32 = 14;
+
+#[derive(Default, Copy, Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Placement {
+    pub bounds: Option<Bounds>,
+    pub hidden: bool,
+    pub collapsed: bool,
+}
+
+/// Extra placements are separate so six-slot libraries remain valid.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Extras {
+    pub top: Placement,
+    pub frequent: Placement,
+    pub music: Placement,
+    pub tracking: bool,
+    pub order: usize,
+    pub rows: usize,
+}
+impl Default for Extras {
+    fn default() -> Self {
+        let off = Placement {
+            hidden: true,
+            ..Default::default()
+        };
+        Self {
+            top: off,
+            frequent: off,
+            music: Default::default(),
+            tracking: false,
+            order: 0,
+            rows: 5,
+        }
+    }
+}
+impl Extras {
+    pub fn count(&self) -> usize {
+        match self.rows {
+            3 => 3,
+            8 => 8,
+            _ => 5,
+        }
+    }
+    pub fn sort(&self) -> usize {
+        self.order.min(2)
+    }
+}
+
+pub fn device_defaults() -> [Placement; 6] {
+    let mut slots = [Placement::default(); 6];
+    slots[4].hidden = true;
+    slots[5].hidden = true;
+    slots
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Widget {
+    Group(usize),
+    Performance,
+    Graphics,
+    Network,
+    Disk,
+    Cores,
+    Drives,
+    TopApps,
+    Frequent,
+    Music,
+}
+pub const DEVICES: [Widget; 7] = [
+    Widget::Performance,
+    Widget::Graphics,
+    Widget::Network,
+    Widget::Disk,
+    Widget::Cores,
+    Widget::Drives,
+    Widget::TopApps,
+];
+
+impl Widget {
+    fn slot(self) -> Option<usize> {
+        DEVICES.iter().position(|id| *id == self)
+    }
+    pub fn group(self) -> Option<usize> {
+        if let Self::Group(i) = self {
+            Some(i)
+        } else {
+            None
+        }
+    }
+    pub fn title(self, book: &Library) -> &str {
+        match self {
+            Self::Group(i) => book.groups.get(i).map_or("Group", |g| g.name.as_str()),
+            Self::Performance => "Performance",
+            Self::Graphics => "Graphics card",
+            Self::Network => "Network",
+            Self::Disk => "Disk activity",
+            Self::Cores => "CPU threads",
+            Self::Drives => "Drive space",
+            Self::TopApps => "Top apps",
+            Self::Frequent => "Most used",
+            Self::Music => "Now playing",
+        }
+    }
+    pub fn description(self, book: &Library) -> String {
+        match self {
+            Self::Group(i) => {
+                let count = book.groups.get(i).map_or(0, |g| g.links.len());
+                format!("{count} shortcut{}", if count == 1 { "" } else { "s" })
+            }
+            Self::Performance => "CPU, memory and GPU usage".into(),
+            Self::Graphics => "Temperature, VRAM, fan and clock speed".into(),
+            Self::Network => "Download and upload speeds".into(),
+            Self::Disk => "Disk reads and writes".into(),
+            Self::Cores => "Load on each logical processor".into(),
+            Self::Drives => "Available space on fixed drives".into(),
+            Self::TopApps => "Rank CPU, memory and GPU".into(),
+            Self::Frequent => "Visits and active time".into(),
+            Self::Music => "Control the Hardware Bar player".into(),
+        }
+    }
+    pub fn minimum(self) -> (i32, i32) {
+        match self {
+            Self::Group(_) => (108, 126),
+            Self::Performance => (344, 126),
+            Self::Graphics => (436, 126),
+            Self::Network | Self::Disk => (246, 126),
+            Self::Cores | Self::Drives => (320, 148),
+            Self::TopApps | Self::Frequent => (370, 232),
+            Self::Music => (370, 150),
+        }
+    }
+    pub fn home(self, area: Bounds, origin: Bounds, scale: f32) -> Bounds {
+        // A sidebar for the first group, three shelves and a 2-column monitor
+        // block. On a narrow display the monitors wrap below the shelves.
+        let px = |x: i32| (x as f32 * scale).round() as i32;
+        let gap = px(GAP);
+        let left = px(128);
+        let row = px(148);
+        let step = row + gap;
+        let block = 3 * step - gap;
+        let narrow = area[2] < px(1160);
+        let width = if narrow {
+            px(620).min(area[2] - 2 * gap)
+        } else {
+            px(616)
+        };
+        let meters = if narrow {
+            width
+        } else {
+            px(584).min(area[2] - width - 3 * gap)
+        };
+        let combined = if narrow { width } else { width + gap + meters };
+        let height = if narrow { block * 2 + gap } else { block };
+        let x = origin[0].clamp(area[0], (area[0] + area[2] - combined).max(area[0]));
+        let y = origin[1].clamp(area[1], (area[1] + area[3] - height).max(area[1]));
+        let mx = if narrow { x } else { x + width + gap };
+        let my = if narrow { y + block + gap } else { y };
+        let pair = (meters - gap) / 2;
+        match self {
+            Self::Group(0) => [x, y, left, block],
+            Self::Group(n @ 1..=3) => [
+                x + left + gap,
+                y + (n as i32 - 1) * step,
+                width - left - gap,
+                row,
+            ],
+            Self::Group(n) => [
+                x,
+                if narrow {
+                    my + block + gap
+                } else {
+                    y + block + gap
+                } + (n.saturating_sub(4) % 256) as i32 * step,
+                width,
+                row,
+            ],
+            Self::Performance => [mx, my, meters, row],
+            Self::Graphics => [mx, my + step, meters, row],
+            Self::Network => [mx, my + step * 2, pair, row],
+            Self::Disk => [mx + pair + gap, my + step * 2, meters - pair - gap, row],
+            Self::Music => [
+                x,
+                if narrow { my + 3 * step } else { y + 3 * step },
+                width,
+                px(166),
+            ],
+            Self::Frequent => [
+                x,
+                if narrow {
+                    my + 3 * step + px(180)
+                } else {
+                    y + 3 * step + px(180)
+                },
+                width,
+                px(270),
+            ],
+            Self::TopApps => [
+                mx,
+                my + 3 * step + if narrow { px(460) } else { 0 },
+                meters,
+                px(270),
+            ],
+            Self::Cores => [mx, my + 3 * step, meters, px(188)],
+            Self::Drives => [mx, my + 3 * step + px(188) + gap, meters, px(165)],
+        }
+    }
+    pub fn constrain(self, bounds: Bounds, area: Bounds, scale: f32) -> Bounds {
+        let min = self.minimum();
+        let w = bounds[2]
+            .max((min.0 as f32 * scale).round() as i32)
+            .min(area[2].max(1));
+        let h = bounds[3]
+            .max((min.1 as f32 * scale).round() as i32)
+            .min(area[3].max(1));
+        let x = bounds[0].clamp(area[0], area[0] + (area[2] - w).max(0));
+        let y = bounds[1].clamp(area[1], area[1] + (area[3] - h).max(0));
+        [x, y, w, h]
+    }
+}
+
+impl Library {
+    pub fn widget(&self, id: Widget) -> Option<&Placement> {
+        match id {
+            Widget::Group(i) => self.groups.get(i).map(|g| &g.widget),
+            Widget::TopApps => Some(&self.extra.top),
+            Widget::Frequent => Some(&self.extra.frequent),
+            Widget::Music => Some(&self.extra.music),
+            _ => self.devices.get(id.slot()?),
+        }
+    }
+    pub fn widget_mut(&mut self, id: Widget) -> Option<&mut Placement> {
+        match id {
+            Widget::Group(i) => self.groups.get_mut(i).map(|g| &mut g.widget),
+            Widget::TopApps => Some(&mut self.extra.top),
+            Widget::Frequent => Some(&mut self.extra.frequent),
+            Widget::Music => Some(&mut self.extra.music),
+            _ => self.devices.get_mut(id.slot()?),
+        }
+    }
+    pub fn widgets(&self) -> impl Iterator<Item = Widget> + '_ {
+        (0..self.groups.len())
+            .map(Widget::Group)
+            .chain(DEVICES)
+            .chain([Widget::Frequent, Widget::Music])
+    }
+    pub fn visible_widgets(&self) -> Vec<Widget> {
+        if !self.pinned {
+            return vec![];
+        }
+        self.widgets()
+            .filter(|id| self.widget(*id).is_some_and(|p| !p.hidden))
+            .collect()
+    }
+    pub fn reset_widgets(&mut self) {
+        for g in &mut self.groups {
+            g.widget.bounds = None;
+            g.widget.collapsed = false;
+        }
+        for p in self.devices.iter_mut().chain([
+            &mut self.extra.top,
+            &mut self.extra.frequent,
+            &mut self.extra.music,
+        ]) {
+            p.bounds = None;
+            p.collapsed = false;
+        }
+    }
+}
+
+use crate::{
+    library::Key,
+    paint::{rect, Rect},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Title,
+    Add,
+    Manage,
+    Shortcut(Key),
+    Activity,
+    Media(u8),
+    Resize,
+    Body,
+}
+#[derive(Default)]
+pub struct Targets {
+    pub boxes: Vec<(Rect, Part)>,
+    pub max_row: usize,
+}
+impl Targets {
+    pub fn hit(&self, x: f32, y: f32) -> Part {
+        self.boxes
+            .iter()
+            .rev()
+            .find(|(r, _)| r.contains(x, y))
+            .map(|(_, p)| *p)
+            .unwrap_or(Part::Body)
+    }
+    pub fn add(&mut self, r: Rect, part: Part) {
+        self.boxes.push((r, part));
+    }
+    pub fn header(&mut self, w: f32) {
+        self.add(rect(0., 0., w, BAR), Part::Title);
+    }
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub struct Interaction {
+    pub hover: Option<Part>,
+    pub pressed: Option<Part>,
+    pub row: usize,
+    pub receiving: bool,
+}
+
+/// Prefer the requested location and keep an added widget out of existing panels.
+pub fn free_slot(request: Bounds, area: Bounds, taken: &[Bounds]) -> Bounds {
+    let [x, y, w, h] = request;
+    let clear = |x: i32, y: i32| {
+        taken
+            .iter()
+            .all(|&[a, b, c, d]| x + w <= a || a + c <= x || y + h <= b || b + d <= y)
+    };
+    if clear(x, y) {
+        return request;
+    }
+    let edges_x = std::iter::once(area[0] + GAP)
+        .chain(
+            taken
+                .iter()
+                .flat_map(|r| [r[0] + r[2] + GAP, r[0] - w - GAP, r[0]]),
+        )
+        .chain([x, area[0], area[0] + area[2] - w]);
+    let edges_y = std::iter::once(area[1] + GAP)
+        .chain(
+            taken
+                .iter()
+                .flat_map(|r| [r[1] + r[3] + GAP, r[1] - h - GAP, r[1]]),
+        )
+        .chain([y, area[1], area[1] + area[3] - h]);
+    let mut best = request;
+    let mut score = i64::MAX;
+    for b in edges_y {
+        for a in edges_x.clone() {
+            if a < area[0] || b < area[1] || a + w > area[0] + area[2] || b + h > area[1] + area[3]
+            {
+                continue;
+            }
+            let distance = (a as i64 - x as i64).abs() + (b as i64 - y as i64).abs();
+            if distance < score && clear(a, b) {
+                best = [a, b, w, h];
+                score = distance
+            }
+        }
+    }
+    best
+}
+pub fn settle(
+    request: Bounds,
+    original: Bounds,
+    area: Bounds,
+    taken: &[Bounds],
+    resize: bool,
+    scale: f32,
+) -> Bounds {
+    let gap = (GAP as f32 * scale).round() as i32;
+    let distance = (9. * scale).round() as i32;
+    let [mut x, mut y, mut w, mut h] = request;
+    let overlaps = |r: Bounds| {
+        taken
+            .iter()
+            .any(|&[a, b, c, d]| r[0] < a + c && a < r[0] + r[2] && r[1] < b + d && b < r[1] + r[3])
+    };
+    let mut best_x = distance + 1;
+    let mut best_y = distance + 1;
+    if !resize {
+        for &[a, b, c, d] in taken {
+            for n in [a, a + c - w, a + c + gap, a - w - gap] {
+                if (request[0] - n).abs() < best_x && n >= area[0] && n + w <= area[0] + area[2] {
+                    x = n;
+                    best_x = (request[0] - n).abs();
+                }
+            }
+            for n in [b, b + d - h, b + d + gap, b - h - gap] {
+                if (request[1] - n).abs() < best_y && n >= area[1] && n + h <= area[1] + area[3] {
+                    y = n;
+                    best_y = (request[1] - n).abs();
+                }
+            }
+        }
+    } else {
+        // Grow down and to the right. Stop at the nearest neighboring edge.
+        for &[a, b, c, d] in taken {
+            if a >= x + original[2] && y < b + d && y + h > b {
+                w = w.min((a - x - gap).max(original[2]));
+            }
+            if b >= y + original[3] && x < a + c && x + w > a {
+                h = h.min((b - y - gap).max(original[3]));
+            }
+        }
+    }
+    let r = [x, y, w, h];
+    if !overlaps(r) {
+        return r;
+    }
+    if resize {
+        return original;
+    }
+    let next = free_slot(r, area, taken);
+    if overlaps(next) {
+        original
+    } else {
+        next
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn move_and_resize_keep_other_panels_accessible() {
+        let area = [-780, -1440, 2478, 1440];
+        let original = [-624, -1083, 474, 148];
+        let rest = [[-136, -1083, 285, 148], [-592, -904, 474, 148]];
+        assert_eq!(
+            settle([-624, -1083, 553, 265], original, area, &rest, true, 1.),
+            [-624, -1083, 474, 165]
+        );
+        let moved = settle([-150, -1080, 474, 148], original, area, &rest, false, 1.);
+        for [x, y, w, h] in rest {
+            assert!(
+                moved[0] + moved[2] <= x
+                    || moved[0] >= x + w
+                    || moved[1] + moved[3] <= y
+                    || moved[1] >= y + h
+            );
+        }
+        assert_eq!(
+            settle([-621, -1082, 474, 148], original, area, &rest, false, 1.),
+            original
+        );
+    }
+    #[test]
+    fn default_widgets_fit_upper_work_area() {
+        for scale in [1., 1.25, 1.5, 2.] {
+            let area = [-780, -1440, 2478, 1440];
+            let mut seen = Vec::<Bounds>::new();
+            for id in (0..4)
+                .map(Widget::Group)
+                .chain(DEVICES[..4].iter().copied())
+            {
+                let r = id.constrain(id.home(area, [-766, -1407, 1227, 1001], scale), area, scale);
+                let [x, y, w, h] = r;
+                assert!(x >= -780 && y >= -1440 && x + w <= 1698 && y + h <= 0);
+                for &[a, b, c, d] in &seen {
+                    assert!(
+                        a + c <= x || b + d <= y || x + w <= a || y + h <= b,
+                        "{id:?}, {r:?} overlaps {a},{b}"
+                    );
+                }
+                seen.push(r);
+            }
+        }
+    }
+    #[test]
+    fn legacy_layout_and_group_identity() {
+        let mut b:Library=serde_json::from_str(r#"{"version":1,"glass":true,"list":false,"pinned":true,"groups":[{"name":"Games","hue":1,"links":[]}]}"#).unwrap();
+        assert_eq!(b.visible_widgets().len(), 6);
+        assert!(!b.extra.tracking && b.extra.top.hidden && b.extra.frequent.hidden);
+        assert!(!b.extra.music.hidden);
+        b.groups[0].widget.bounds = Some([-600, -500, 300, 160]);
+        b.name_group(Some(0), "遊戲", 4).unwrap();
+        b.name_group(None, "Web", 2).unwrap();
+        b.groups.swap(0, 1);
+        assert_eq!(b.groups[1].widget.bounds, Some([-600, -500, 300, 160]));
+        b.devices[0].hidden = true;
+        b.reset_widgets();
+        assert!(b.devices[0].hidden && b.groups[1].widget.bounds.is_none());
+    }
+}

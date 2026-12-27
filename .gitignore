@@ -1,0 +1,19 @@
+# Machine-local tools and packages
+/.windual-toolchain
+/.vs/
+/Artifacts/
+/HardwareBar/.vs/
+/HardwareBar/.tools/
+/HardwareBar/dist/
+/HardwareBar/*.exe
+/HardwareBar/*.pdb
+/HardwareBar/*.user
+/HardwareBar/*.log
+
+# User data stays out of source control
+/HardwareBar/layout.txt
+/HardwareBar/shortcuts.txt
+/HardwareBar/rates.csv
+/Luma/library.json*
+/Luma/test-library.json
+/Luma/*.log

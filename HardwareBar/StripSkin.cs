@@ -1,0 +1,52 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+
+namespace HardwareBar
+{
+    internal sealed partial class Strip
+    {
+        readonly BarEdge edgeMode;
+        int trayPosition,trayLength;
+
+        void DrawSurface(Graphics g,bool glassBuffer)
+        {
+            var area=new Rectangle(0,0,Width,LogicalHeight);
+            if(Theme.Current.Glass)WindowsGlass.Background(g,area,Vertical,false,glassBuffer);
+            else using(var brush=new LinearGradientBrush(area,Theme.Mix(Base,Blue,.044f),Base,
+                Vertical?LinearGradientMode.Horizontal:LinearGradientMode.Vertical))
+                g.FillRectangle(brush,area);
+            if(Docked)
+            using(var line=new Pen(Theme.Current.Glass?Color.FromArgb(65,Ink):Theme.Mix(Base,Blue,.19f),1))
+            {
+                if(!Vertical)g.DrawLine(line,0,LogicalHeight-1,Width,LogicalHeight-1);
+                else {int x=edgeMode==BarEdge.Right?1:Width-1;g.DrawLine(line,x,0,x,LogicalHeight);}
+            }
+            if(trayLength<=0)return;
+            var group=Vertical?new Rectangle(13,trayPosition-3,Width-26,trayLength+6):
+                new Rectangle(trayPosition-3,3,trayLength+6,LogicalHeight-6);
+            using(var path=Round(group.X,group.Y,group.Width,group.Height,Theme.Current.Rounded?16:5))
+            using(var bg=new LinearGradientBrush(group,Color.FromArgb(Theme.Current.Glass?41:20,Blue),Color.FromArgb(Theme.Current.Glass?15:10,Ink),
+                Vertical?LinearGradientMode.Vertical:LinearGradientMode.Horizontal))
+            using(var outline=new Pen(Color.FromArgb(Theme.Current.Glass?61:31,Blue)))
+            {g.FillPath(bg,path);g.DrawPath(outline,path);}
+        }
+
+        void Highlight(Graphics g,Cell cell,float intensity,bool opened,bool pressed)
+        {
+            if(cell.Kind==Item.Divider || (intensity<=0 && !opened && !pressed))return;
+            bool icon=cell.Kind>Item.Divider && cell.Kind!=Item.Date;
+            float inset=Vertical && icon?24:Vertical?5:3;
+            int alpha=(int)(intensity*34)+(opened?30:0)+(pressed?32:0);
+            float dy=Vertical?2:4;
+            Fill(g,Color.FromArgb(alpha,Blue),inset,dy,cell.W-2*inset,cell.H-2*dy,
+                Theme.Current.Rounded?10:4);
+            if(!opened)return;
+            if(Vertical)
+            {
+                float x=edgeMode==BarEdge.Right?2:cell.W-5;
+                Fill(g,Blue,x,(cell.H-17)/2,3,17,1.5f);
+            }
+            else Fill(g,Blue,(cell.W-17)/2,cell.H-4,17,3,1.5f);
+        }
+    }
+}
