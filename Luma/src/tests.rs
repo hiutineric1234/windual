@@ -7,6 +7,9 @@ use crate::{
 use std::{fs, path::PathBuf};
 use windows::Win32::System::Com::*;
 
+#[path = "optics_tests.rs"]
+mod optics_tests;
+
 fn sample_state(name: &str) -> State {
     let path = std::env::temp_dir().join(format!("luma-{name}-{}.json", std::process::id()));
     let mut book = Library::empty();

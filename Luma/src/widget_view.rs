@@ -4,10 +4,24 @@ use super::*;
 use crate::usage::Sample;
 use crate::widgets::{Interaction, Part, Targets, BAR};
 
+#[cfg(test)]
 pub fn draw_widget(p: &Canvas, s: &State, id: Widget, w: f32, h: f32, ui: Interaction) -> Targets {
+    draw_widget_surface(p, s, id, w, h, ui, None)
+}
+
+pub fn draw_widget_surface(
+    p: &Canvas,
+    s: &State,
+    id: Widget,
+    w: f32,
+    h: f32,
+    ui: Interaction,
+    tile: Option<&Uploaded>,
+) -> Targets {
     let accent = theme(s).accent;
     let mut v = View {
         p,
+        launcher: None,
         s,
         w,
         h,
@@ -15,7 +29,7 @@ pub fn draw_widget(p: &Canvas, s: &State, id: Widget, w: f32, h: f32, ui: Intera
         accent,
         clip: None,
     };
-    v.widget_panel(id, ui)
+    v.widget_panel(id, ui, tile)
 }
 
 pub(super) fn hue(book: &Library, id: Widget) -> Color {
@@ -114,34 +128,53 @@ impl Signal {
     }
 }
 impl View<'_> {
-    fn widget_panel(&mut self, id: Widget, ui: Interaction) -> Targets {
+    fn widget_panel(&mut self, id: Widget, ui: Interaction, tile: Option<&Uploaded>) -> Targets {
         let mut targets = Targets::default();
         let (w, h, p, s) = (self.w, self.h, self.p, self.s);
         let c = hue(&s.book, id);
         let glass = s.glass();
         let face = rect(0.7, 0.7, w - 1.4, h - 1.4);
         let folded = h <= BAR + 2.;
-        let radius = if folded { 10. } else { 14. };
+        let title_height = if !folded && glass { 36. } else { BAR };
+        let radius = if folded {
+            10.
+        } else if tile.is_some() {
+            18.
+        } else {
+            14.
+        };
         let style = theme(s);
-        let tint = mix(mix(style.surface, style.glow, 0.13), c, 0.08);
-        let shadow = mix(style.background, style.shade, 0.13);
-        p.gradient(
-            face,
-            radius,
-            rgba(tint, opacity(s, 211, 166, 239)),
-            rgba(shadow, opacity(s, 198, 159, 231)),
-        );
-        // The narrow header is the handle, separate from launch targets.
-        p.clip(rect(0., 0., w, BAR));
-        p.fill(
-            face,
-            radius,
-            rgba(style.background, if glass { 113 } else { 173 }),
-        );
-        p.gradient(face, radius, rgba(c, 21), 0x00171625);
-        p.unclip();
+        if let Some(image) = tile {
+            // The tile already contains the tint, title wash and specular edge.
+            p.draw_upload(rect(0., 0., w, h), image);
+        } else {
+            let tint = mix(mix(style.surface, style.glow, 0.13), c, 0.08);
+            let shadow = mix(style.background, style.shade, 0.13);
+            p.gradient(
+                face,
+                radius,
+                rgba(tint, opacity(s, 211, 166, 239)),
+                rgba(shadow, opacity(s, 198, 159, 231)),
+            );
+            // The narrow header is the handle, separate from launch targets.
+            p.clip(rect(0., 0., w, title_height));
+            p.fill(
+                face,
+                radius,
+                rgba(style.background, if glass { 113 } else { 173 }),
+            );
+            p.gradient(face, radius, rgba(c, 21), 0x00171625);
+            p.unclip();
+        }
         if !folded {
-            p.line(1., BAR - 0.5, w - 1., BAR - 0.5, 0x2cffffff, 1.);
+            p.line(
+                1.,
+                title_height - 0.5,
+                w - 1.,
+                title_height - 0.5,
+                0x36ffffff,
+                1.,
+            );
         }
         let lit = ui.hover.is_some() || ui.pressed.is_some();
         let rim = if ui.receiving {
@@ -151,8 +184,10 @@ impl View<'_> {
         } else {
             rgba(mix(c, INK, 0.55), 66)
         };
-        p.stroke(face, radius, rim, if ui.receiving { 2.2 } else { 1. });
-        if glass {
+        if tile.is_none() || ui.receiving || lit {
+            p.stroke(face, radius, rim, if ui.receiving { 2.2 } else { 1. });
+        }
+        if glass && tile.is_none() {
             p.lens(face, radius, style.accent, style.secondary, s.book.material);
         }
         targets.header(w);
@@ -160,13 +195,19 @@ impl View<'_> {
         let label = id.title(&s.book);
         if !lit && w > 180. {
             // A small color key matches the folder color in the library.
-            p.fill(rect(14., BAR / 2. - 2., 13., 4.), 2., rgba(c, 193));
+            p.fill(rect(17., title_height / 2. - 2., 14., 4.), 2., rgba(c, 235));
         }
         p.label(
-            rect(pad, 0.5, w - 2. * pad, BAR - 1.),
+            rect(pad, 0.5, w - 2. * pad, title_height - 1.),
             label,
-            if w < 150. { 12.5 } else { 13.5 },
-            600,
+            if w < 150. {
+                12.5
+            } else if glass {
+                14.5
+            } else {
+                13.5
+            },
+            550,
             INK,
             1,
         );
@@ -268,7 +309,10 @@ impl View<'_> {
             }
             use Signal::*;
             match id {
-                Widget::Performance => self.measures(area, &[Cpu, Ram, Gpu]),
+                Widget::Performance => self.measures(
+                    rect(area.x, title_height, area.w, area.b() - title_height),
+                    &[Cpu, Ram, Gpu],
+                ),
                 Widget::Graphics => self.measures(area, &[Temp, Vram, Fan, Clock]),
                 Widget::Network => self.measures(area, &[Down, Up]),
                 Widget::Disk => self.measures(area, &[Read, Write]),
@@ -756,9 +800,9 @@ impl View<'_> {
         let current = self.s.live.latest();
         for (i, metric) in signals.iter().copied().enumerate() {
             let x = area.x + i as f32 * w;
-            let side = if w >= 140. { 16. } else { 10. };
+            let side = if w >= 140. { 18. } else { 10. };
             if i > 0 {
-                p.line(x, area.y + 15., x, area.b() - 14., 0x1cffffff, 1.);
+                p.line(x, area.y + 13., x, area.b() - 14., 0x30ffffff, 1.);
             }
             let c = metric.color();
             let label = metric.label();
@@ -768,9 +812,9 @@ impl View<'_> {
             p.label(
                 rect(x + side + 13., area.y + 9., space - 9., 23.),
                 label,
-                if w < 120. { 11.5 } else { 12.5 },
+                if w < 120. { 11.5 } else { 13. },
                 510,
-                TEXT,
+                INK,
                 0,
             );
             let font = if value.len() > 8 {
@@ -778,13 +822,13 @@ impl View<'_> {
             } else if value.len() > 5 {
                 19.
             } else {
-                23.
+                24.
             };
             p.label(
                 rect(x + side, area.y + 30., space + 4., 29.),
                 &value,
                 font,
-                620,
+                550,
                 INK,
                 0,
             );
@@ -816,8 +860,8 @@ impl View<'_> {
                     under.push((points[0].0, chart.b()));
                     p.polygon(&under, rgba(c, 34));
                     for pair in points.windows(2) {
-                        p.line(pair[0].0, pair[0].1, pair[1].0, pair[1].1, c, 1.55);
-                        p.dot(pair[0].0, pair[0].1, 0.78, c);
+                        p.line(pair[0].0, pair[0].1, pair[1].0, pair[1].1, c, 1.24);
+                        p.dot(pair[0].0, pair[0].1, 0.62, c);
                     }
                 }
                 if let Some(&(x, y)) = points.last() {

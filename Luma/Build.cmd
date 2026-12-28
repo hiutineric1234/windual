@@ -23,6 +23,7 @@ if not exist "%CARGO_HOME%\registry\cache" if exist "%tools%\cargo\registry\cach
 if not defined CARGO_BUILD_JOBS set "CARGO_BUILD_JOBS=4"
 if not defined CARGO_TARGET_DIR set "CARGO_TARGET_DIR=%here%target"
 if /i "%~1"=="test" (
+  cargo.exe test --locked --manifest-path "%here%..\Optics\Cargo.toml" || goto failed
   cargo.exe test --locked || goto failed
   goto done
 )

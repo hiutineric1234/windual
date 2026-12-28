@@ -375,7 +375,12 @@ dependencies = [
  "serde_json",
  "windows",
  "windows-numerics",
+ "windual-optics",
 ]
+
+[[package]]
+name = "windual-optics"
+version = "0.1.0"
 
 [[package]]
 name = "zlib-rs"

@@ -107,7 +107,7 @@ pub struct Ui {
     pub pressed: Option<Action>,
     pub hits: Vec<(Rect, Action)>,
     // One Ui per frozen picker. This cache is dropped on Stop, Esc or selection.
-    glass: Option<(windual_glass::Lens, (i32, i32), Uploaded)>,
+    glass: Option<(windual_glass::liquid::Surface, (i32, i32), Uploaded, bool)>,
 }
 impl Ui {
     pub fn hit(&self, x: f32, y: f32) -> Option<Action> {
@@ -166,11 +166,17 @@ impl Ui {
             p.label(rect(r.x + 30., r.y, r.w - 32., r.h), label, 13., 600, fg, 0);
         }
     }
-    fn backdrop(&mut self, p: &Canvas, bar: Rect, scale: f32, image: &crate::screen::Image) {
+    fn backdrop(
+        &mut self,
+        p: &Canvas,
+        bar: Rect,
+        scale: f32,
+        image: &crate::screen::Image,
+    ) -> bool {
         let style = appearance();
         let Some(material) = style.finish else {
             self.glass = None;
-            return;
+            return false;
         };
         let origin = (
             (bar.x * scale).round() as i32,
@@ -185,19 +191,47 @@ impl Ui {
             accent: style.accent,
             secondary: style.secondary,
         };
+        let surface = windual_glass::liquid::Surface {
+            shape: lens,
+            header: 0.,
+            finish: style.optics,
+        };
         if !self
             .glass
             .as_ref()
-            .is_some_and(|(k, pos, _)| *k == lens && *pos == origin)
+            .is_some_and(|(k, pos, _, _)| *k == surface && *pos == origin)
         {
-            self.glass = lens
-                .refract(&image.pixels, image.w, origin)
-                .and_then(|b| p.upload(lens.width, lens.height, &b))
-                .map(|bitmap| (lens, origin, bitmap));
+            // Ui belongs to this frozen selection only. Never read another
+            // window or modify the image used for the actual export.
+            self.glass = surface
+                .byte_len()
+                .and_then(|n| {
+                    let mut tile = vec![0; n];
+                    surface.composite(
+                        &image.pixels,
+                        [image.w as usize, image.h as usize],
+                        image.w as usize * 4,
+                        [origin.0, origin.1],
+                        &mut tile,
+                        255,
+                    )?;
+                    p.upload(lens.width, lens.height, &tile)
+                        .map(|bitmap| (surface, origin, bitmap, true))
+                })
+                .or_else(|| {
+                    if surface.finish.enabled {
+                        return None;
+                    }
+                    let b = lens.refract(&image.pixels, image.w, origin)?;
+                    p.upload(lens.width, lens.height, &b)
+                        .map(|bitmap| (surface, origin, bitmap, false))
+                });
         }
-        if let Some((_, _, bitmap)) = &self.glass {
+        if let Some((_, _, bitmap, complete)) = &self.glass {
             p.draw_upload(bar, bitmap);
+            return *complete;
         }
+        false
     }
     pub fn selection(
         &mut self,
@@ -272,8 +306,9 @@ impl Ui {
         let y = if bottom { height - panel - 49. } else { 22. };
         let bar = rect(x, y, 620., panel);
         p.fill(bar.shift(0., 3.).inset(-2.), 16., 0x42000000);
-        self.backdrop(p, bar, scale, image);
-        appearance().panel(p, bar, 15.);
+        if !self.backdrop(p, bar, scale, image) {
+            appearance().panel(p, bar, 15.);
+        }
         for (off, w, a, icon, label) in [
             (
                 9.,

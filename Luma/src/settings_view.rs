@@ -367,7 +367,7 @@ impl View<'_> {
             0,
         );
         let sync = rect(mat.r() - 143., mat.y + 9., 125., 32.);
-        self.button(sync, Hit::Colors, "Sync apps", Some('\u{e895}'), false);
+        self.button(sync, Hit::Colors, "Glass & sync", Some('\u{e895}'), false);
         let width = (mat.w - 30.) / windual_glass::STYLE_COUNT as f32;
         for i in 0..windual_glass::STYLE_COUNT {
             let swatch = windual_glass::palette(i).unwrap_or_else(|| windows_palette(s.accent));

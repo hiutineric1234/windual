@@ -31,6 +31,8 @@ namespace HardwareBar
         public int Suggestions=2;
         public int ColorStyle, Material;
         public bool SyncBrowser=true, SyncIme=true;
+        public bool LiquidGlass=true, LightTint=true, Refraction=true, PointerLight=true;
+        public int GlassSource; // auto, Afterglow only, wallpaper only
         internal long ClipPauseUntil; // UTC ticks only. Never write clipboard contents.
         public double X=1,Y=0;
         public string Target="";
@@ -116,6 +118,11 @@ namespace HardwareBar
                 o.Material=Option(a,44,0,2,0);
                 if(a.Length>45 && bool.TryParse(a[45],out flag))o.SyncBrowser=flag;
                 if(a.Length>46 && bool.TryParse(a[46],out flag))o.SyncIme=flag;
+                if(a.Length>47 && bool.TryParse(a[47],out flag))o.LiquidGlass=flag;
+                if(a.Length>48 && bool.TryParse(a[48],out flag))o.LightTint=flag;
+                if(a.Length>49 && bool.TryParse(a[49],out flag))o.Refraction=flag;
+                if(a.Length>50 && bool.TryParse(a[50],out flag))o.PointerLight=flag;
+                o.GlassSource=Option(a,51,0,2,0);
                 return o;
             } catch {return new Settings();}
         }
@@ -135,7 +142,8 @@ namespace HardwareBar
                 TimerTone.ToString(),TimerLevel.ToString(),TimerPlays.ToString(),Motion.ToString(),InterfaceLevel.ToString(),OutputA,OutputB,ConvertFrom,ConvertTo,((int)Gaming).ToString(),Glass.ToString(),WindualCapture.ToString(),AppRows.ToString(),CaptureKeyMode.ToString(),
                 ClipPictures.ToString(),MaskClips.ToString(),ClipPauseUntil.ToString(CultureInfo.InvariantCulture),
                 GroupTools.ToString(),RunningApps.ToString(),Suggestions.ToString(),HideWindowsBar.ToString(),
-                ColorStyle.ToString(),Material.ToString(),SyncBrowser.ToString(),SyncIme.ToString()};
+                ColorStyle.ToString(),Material.ToString(),SyncBrowser.ToString(),SyncIme.ToString(),
+                LiquidGlass.ToString(),LightTint.ToString(),Refraction.ToString(),PointerLight.ToString(),GlassSource.ToString()};
         }
         public void Save()
         {

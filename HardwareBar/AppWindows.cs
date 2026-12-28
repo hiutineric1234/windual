@@ -178,7 +178,9 @@ namespace HardwareBar
             IntPtr icon=IntPtr.Zero;
             try{
                 IntPtr handle;
-                if(SendTimeout(w.Handle,0x007f,new IntPtr(1),IntPtr.Zero,3,35,out handle)==IntPtr.Zero)return null;
+                // Ask for a high-DPI large icon. Windows still lets each
+                // application return its own artwork at its preferred size.
+                if(SendTimeout(w.Handle,0x007f,new IntPtr(1),new IntPtr(288),3,35,out handle)==IntPtr.Zero)return null;
                 if(handle==IntPtr.Zero)handle=ClassIcon(w.Handle,-14);
                 if(handle==IntPtr.Zero || (icon=CopyIcon(handle))==IntPtr.Zero)return null;
                 using(var borrowed=Icon.FromHandle(icon))return borrowed.ToBitmap();

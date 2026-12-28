@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     displays::{self, Display},
     library::Key,
-    view::draw_widget,
+    view::draw_widget_surface,
     widgets::{Bounds, Interaction, Part, Targets, Widget, BAR},
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
@@ -79,6 +79,7 @@ struct Node {
     preview_room: i32,
     layout: Targets,
     ui: Interaction,
+    tile: crate::surface::Tile,
 }
 impl Drop for Node {
     fn drop(&mut self) {
@@ -90,7 +91,13 @@ impl Drop for Node {
     }
 }
 impl Node {
-    unsafe fn new(host: HWND, id: Widget, r: Bounds, dpi: f32) -> Result<Self> {
+    unsafe fn new(
+        host: HWND,
+        id: Widget,
+        r: Bounds,
+        dpi: f32,
+        tile: crate::surface::Tile,
+    ) -> Result<Self> {
         let xy = anchor(host, r);
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_NOPARENTNOTIFY | WS_EX_TOOLWINDOW,
@@ -117,6 +124,7 @@ impl Node {
             preview_room: r[3],
             layout: Targets::default(),
             ui: Interaction::default(),
+            tile,
         })
     }
     fn height(&self, s: &State) -> i32 {
@@ -128,17 +136,24 @@ impl Node {
             self.rect[3]
         }
     }
+    fn request_tile(&mut self, s: &State) {
+        let mut r = self.rect;
+        r[3] = self.height(s);
+        self.tile.request(s, r, self.dpi);
+    }
     fn paint(&mut self, c: &mut Canvas, s: &State) -> Result<()> {
         let w = self.rect[2];
         let h = self.height(s);
+        self.request_tile(s);
         c.begin(w, h, self.dpi * 96.)?;
-        self.layout = draw_widget(
+        self.layout = draw_widget_surface(
             c,
             s,
             self.id,
             w as f32 / self.dpi,
             h as f32 / self.dpi,
             self.ui,
+            self.tile.image(),
         );
         self.ui.row = self.ui.row.min(self.layout.max_row);
         c.finish()?;
@@ -195,6 +210,7 @@ struct Gesture {
     moved: bool,
 }
 pub(super) struct Desktop {
+    pub(super) pipeline: std::rc::Rc<crate::surface::Pipeline>,
     host: HWND,
     nodes: Vec<Node>,
     gesture: Option<Gesture>,
@@ -202,7 +218,7 @@ pub(super) struct Desktop {
     restore: bool,
 }
 impl Desktop {
-    pub(super) unsafe fn new() -> Result<Self> {
+    pub(super) unsafe fn new(main: HWND) -> Result<Self> {
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             style: CS_DBLCLKS,
@@ -216,6 +232,7 @@ impl Desktop {
             return Err(windows::core::Error::from_thread());
         }
         Ok(Self {
+            pipeline: crate::surface::Pipeline::new(main),
             host: HWND::default(),
             nodes: vec![],
             gesture: None,
@@ -230,9 +247,19 @@ impl Desktop {
         self.dirty = true;
     }
     pub(super) fn close(&mut self) {
+        if !self.nodes.is_empty() {
+            self.pipeline.reset();
+        }
         self.gesture = None;
         self.nodes.clear();
         self.host = HWND::default();
+    }
+    pub(super) fn accept_tiles(&mut self, s: &State, c: &mut Canvas) {
+        for n in &mut self.nodes {
+            if n.tile.accept(c) && n.paint(c, s).is_err() {
+                self.dirty = true;
+            }
+        }
     }
     pub(super) unsafe fn check(&mut self, s: &mut State, c: &mut Canvas, force: bool) {
         let mut ids = s.book.visible_widgets();
@@ -335,7 +362,7 @@ impl Desktop {
             let node = match self.nodes.iter_mut().find(|n| n.id == id) {
                 Some(n) => n,
                 None => {
-                    let Ok(new) = Node::new(host, id, r, scale) else {
+                    let Ok(new) = Node::new(host, id, r, scale, self.pipeline.tile()) else {
                         self.restore = true;
                         continue;
                     };
@@ -562,6 +589,8 @@ impl Desktop {
                             if node.paint(c, s).is_err() {
                                 self.dirty = true;
                             }
+                        } else {
+                            node.request_tile(s);
                         }
                         let _ = node.position(self.host, true);
                     } else if let Part::Shortcut(_) = g.part {

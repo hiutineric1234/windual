@@ -11,10 +11,12 @@ mod notices;
 mod paint;
 mod sensors;
 mod state;
+mod surface;
 mod suite;
 mod top_apps;
 mod usage;
 mod view;
+mod wallpaper;
 mod widgets;
 fn previews(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     use crate::{

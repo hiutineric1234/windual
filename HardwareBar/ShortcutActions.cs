@@ -34,6 +34,7 @@ namespace HardwareBar
                     var path=ShortcutIcon.ProgramFor(shortcut.Target);
                     var bitmap=window==null?null:AppWindows.IconFor(window);
                     if(bitmap==null && !shortcut.Script)bitmap=ShortcutIcon.Load(shortcut.Target);
+                    if(!shortcut.Script && path!=null)bitmap=ShortcutIcon.Detail(path,bitmap);
                     try {
                         dispatcher.BeginInvoke((Action)delegate{
                             if(disposed || (!Buttons.Contains(shortcut) && !Pins.Contains(shortcut))){
@@ -80,7 +81,7 @@ namespace HardwareBar
             RefreshShelf(true);
             foreach(var panel in panels.ToArray())panel.RefreshPins();
             foreach(var pin in old)
-                if(pin.Icon!=null && !next.Contains(pin)){pin.Icon.Dispose();pin.Icon=null;}
+                if(!next.Contains(pin))pin.Icon=null;
             RequestIcons();
         }
         internal void ToggleTool(Item tool)

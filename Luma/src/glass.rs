@@ -1,7 +1,8 @@
-//! Shared optical edge for the native toolbar and the Direct2D desktop.
-//! Windows composites the actual backdrop. This pass neither samples the
-//! desktop nor blurs text. The transparent centre leaves both intact.
+//! Shared rendering for the native toolbar, desktop and selector. Keep the
+//! transparent v1 edge for DWM surfaces with no matching source pixels.
 use std::sync::LazyLock;
+
+pub mod liquid;
 
 pub const STYLE_COUNT: usize = 6;
 pub const SWATCHES: usize = 5;

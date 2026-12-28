@@ -2,6 +2,7 @@
 /.windual-toolchain
 /.vs/
 /Artifacts/
+/Optics/target/
 /Windual.exe
 /WindualRecovery.exe
 /HardwareBar/.vs/

@@ -13,13 +13,25 @@ namespace HardwareBar
     {
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         delegate int Render(IntPtr pixels,UIntPtr bytes,int width,int height,float radius,float scale,int accent,int secondary,int material);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        delegate int Composite(IntPtr source,UIntPtr sourceBytes,int sourceWidth,int sourceHeight,UIntPtr stride,
+            int x,int y,IntPtr pixels,UIntPtr bytes,int width,int height,float radius,float scale,
+            int accent,int secondary,int material,int flags,int coverage);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        delegate int Overlay(IntPtr pixels,UIntPtr bytes,int width,int height,float radius,float scale,
+            int accent,int secondary,int material,int flags,int color,int density,int reflection);
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
         static extern IntPtr LoadLibraryEx(string file,IntPtr reserved,int flags);
         [DllImport("kernel32.dll",CharSet=CharSet.Ansi,ExactSpelling=true)]
         static extern IntPtr GetProcAddress(IntPtr dll,string name);
         const int Budget=12*1024*1024;
-        static readonly Render renderer=Load();
+        static readonly IntPtr module=Load();
+        static readonly Render renderer=Bind("windual_lens_v1",typeof(Render)) as Render;
+        static readonly Composite composite=Bind("windual_lens_v2",typeof(Composite)) as Composite;
+        static readonly Overlay overlay=Bind("windual_overlay_v1",typeof(Overlay)) as Overlay;
         internal static bool Available {get{return renderer!=null;}}
+        internal static bool CanRefract {get{return composite!=null;}}
+        internal static bool CanOverlay {get{return overlay!=null;}}
         sealed class Entry
         {
             public Bitmap Image;
@@ -29,22 +41,87 @@ namespace HardwareBar
         }
         static readonly List<Entry> cache=new List<Entry>();
         static int used;
-        static Render Load()
+        static IntPtr Load()
         {
             try
             {
                 // Load our exact sibling and resolve its dependencies only
                 // in that folder or System32, never via the working directory.
                 string file=Path.Combine(Windual.Root,"Luma","windual_glass.dll");
-                if(!File.Exists(file))return null;
-                IntPtr dll=LoadLibraryEx(file,IntPtr.Zero,0x100|0x800);
-                if(dll==IntPtr.Zero)return null;
-                var fn=GetProcAddress(dll,"windual_lens_v1");
-                return fn==IntPtr.Zero?null:(Render)Marshal.GetDelegateForFunctionPointer(fn,typeof(Render));
+                if(!File.Exists(file))return IntPtr.Zero;
+                return LoadLibraryEx(file,IntPtr.Zero,0x100|0x800);
+            }
+            catch(EntryPointNotFoundException){return IntPtr.Zero;}
+            catch(BadImageFormatException){return IntPtr.Zero;}
+            catch(ArgumentException){return IntPtr.Zero;}
+        }
+        static Delegate Bind(string name,Type type)
+        {
+            try
+            {
+                if(module==IntPtr.Zero)return null;
+                var fn=GetProcAddress(module,name);
+                return fn==IntPtr.Zero?null:Marshal.GetDelegateForFunctionPointer(fn,type);
             }
             catch(EntryPointNotFoundException){return null;}
             catch(BadImageFormatException){return null;}
             catch(ArgumentException){return null;}
+        }
+
+        // DWM supplies the live backdrop. This is a thin optical layer at
+        // device resolution, independent of wallpaper or display position.
+        internal static Bitmap Layer(Size size,float radius,float scale,StyleColors p,
+            int material,int flags,Color color,int density,int reflection)
+        {
+            if(!CanOverlay || size.Width<1 || size.Height<1 || size.Width>16384 || size.Height>16384 ||
+                (long)size.Width*size.Height>1048576 || density<0 || density>255 || reflection<0 || reflection>255)return null;
+            var bitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+            bool ok=false;
+            try
+            {
+                var data=bitmap.LockBits(new Rectangle(Point.Empty,size),ImageLockMode.WriteOnly,bitmap.PixelFormat);
+                try
+                {
+                    ok=data.Stride==size.Width*4 && overlay(data.Scan0,(UIntPtr)(data.Stride*size.Height),
+                        size.Width,size.Height,radius*scale,scale,p.Accent.ToArgb(),p.Secondary.ToArgb(),
+                        material,flags,color.ToArgb(),density,reflection)==1;
+                }
+                finally{bitmap.UnlockBits(data);}
+                return ok?bitmap:null;
+            }
+            finally{if(!ok)bitmap.Dispose();}
+        }
+
+        // Lock only for the duration of this call. The input is never the
+        // surface being painted, and no native pointer survives UnlockBits.
+        internal static Bitmap Tile(Bitmap source,Rectangle site,float radius,float scale,
+            StyleColors p,int material,int flags,int coverage)
+        {
+            if(!CanRefract || source==null || source.PixelFormat!=PixelFormat.Format32bppArgb ||
+                site.Width<1 || site.Height<1 || site.Width>source.Width || site.Height>source.Height ||
+                site.X<0 || site.Y<0 || site.X>source.Width-site.Width || site.Y>source.Height-site.Height ||
+                (long)site.Width*site.Height>1048576 || (long)source.Width*source.Height>40000000)return null;
+            var image=new Bitmap(site.Width,site.Height,PixelFormat.Format32bppPArgb);
+            bool ok=false;
+            try
+            {
+                var src=source.LockBits(new Rectangle(Point.Empty,source.Size),ImageLockMode.ReadOnly,source.PixelFormat);
+                try
+                {
+                    var dst=image.LockBits(new Rectangle(Point.Empty,image.Size),ImageLockMode.WriteOnly,image.PixelFormat);
+                    try
+                    {
+                        ok=src.Stride>=source.Width*4 && dst.Stride==site.Width*4 &&
+                            composite(src.Scan0,(UIntPtr)checked(src.Stride*source.Height),source.Width,source.Height,(UIntPtr)src.Stride,
+                                site.X,site.Y,dst.Scan0,(UIntPtr)(dst.Stride*site.Height),site.Width,site.Height,radius*scale,
+                                scale,p.Accent.ToArgb(),p.Secondary.ToArgb(),material,flags,coverage)==1;
+                    }
+                    finally{image.UnlockBits(dst);}
+                }
+                finally{source.UnlockBits(src);}
+                return ok?image:null;
+            }
+            finally{if(!ok)image.Dispose();}
         }
 
         internal static Bitmap Edge(int width,int height,float radius,float scale,StyleColors p,int material)

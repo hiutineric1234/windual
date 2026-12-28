@@ -119,21 +119,28 @@ namespace HardwareBar
             native=WindowsGlass.Apply(handle,rounded);
             if(!native)Dispose();
         }
-        internal void Draw(Graphics destination,Size size,bool visible,Action<Graphics,bool> paint)
+        internal void Draw(Graphics destination,Size size,bool visible,Action<Graphics,bool> paint,Rectangle? dirty=null)
         {
             if(size.Width<=0 || size.Height<=0)return;
             if(!Active || !visible){paint(destination,false);return;}
-            if(frame==null || frame.Size!=size)
+            bool fresh=frame==null || frame.Size!=size;
+            if(fresh)
             {
                 Dispose();
                 frame=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
             }
+            var region=new Rectangle(Point.Empty,size);
+            if(!fresh && dirty.HasValue)region.Intersect(dirty.Value);
+            if(region.Width<=0 || region.Height<=0)return;
             using(var graphics=Graphics.FromImage(frame))
             {
-                graphics.Clear(Color.Transparent);
+                graphics.SetClip(region);
+                graphics.CompositingMode=CompositingMode.SourceCopy;
+                graphics.FillRectangle(Brushes.Transparent,region);
+                graphics.CompositingMode=CompositingMode.SourceOver;
                 paint(graphics,true);
             }
-            var hdr=new BitmapHeader{Size=40,Width=size.Width,Height=-size.Height,Planes=1,Bits=32};
+            var hdr=new BitmapHeader{Size=40,Width=size.Width,Height=-region.Height,Planes=1,Bits=32};
             var data=frame.LockBits(new Rectangle(Point.Empty,size),ImageLockMode.ReadOnly,frame.PixelFormat);
             int lines;
             try
@@ -141,7 +148,9 @@ namespace HardwareBar
                 var dc=destination.GetHdc();
                 try
                 {
-                    lines=SetDIBitsToDevice(dc,0,0,(uint)size.Width,(uint)size.Height,0,0,0,(uint)size.Height,data.Scan0,ref hdr,0);
+                    var first=IntPtr.Add(data.Scan0,region.Top*data.Stride);
+                    lines=SetDIBitsToDevice(dc,region.Left,region.Top,(uint)region.Width,(uint)region.Height,
+                        region.Left,0,0,(uint)region.Height,first,ref hdr,0);
                 }
                 finally{destination.ReleaseHdc(dc);}
             }

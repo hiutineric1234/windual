@@ -22,6 +22,8 @@ namespace HardwareBar
         }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         static extern UIntPtr SHGetFileInfoW(string path, uint attrs, out FileInfo result, uint size, uint flags);
+        [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern int SHDefExtractIconW(string file,int index,uint flags,out IntPtr large,IntPtr small,uint size);
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
         [DllImport("ole32.dll")] static extern int CoInitializeEx(IntPtr reserved, uint mode);
         [DllImport("ole32.dll")] static extern void CoUninitialize();
@@ -104,6 +106,73 @@ namespace HardwareBar
             finally { Marshal.ReleaseComObject(link); }
         }
 
+        // A window can use a different icon from the program file (for
+        // example, a site shortcut). Keep that identity if it differs.
+        internal static bool SameArtwork(Bitmap first,Bitmap second)
+        {
+            const int side=10;
+            using(var a=Fit(first,side))
+            using(var b=Fit(second,side))
+            {
+                long diff=0,weight=0;
+                for(int y=0;y<side;y++)
+                for(int x=0;x<side;x++)
+                {
+                    var p=a.GetPixel(x,y);
+                    var q=b.GetPixel(x,y);
+                    int overlap=Math.Min(p.A,q.A);
+                    weight+=Math.Max(p.A,q.A);
+                    diff+=Math.Abs(p.A-q.A)*300L+overlap*(Math.Abs(p.R-q.R)+Math.Abs(p.G-q.G)+Math.Abs(p.B-q.B));
+                }
+                return weight>0 && diff<weight*85;
+            }
+        }
+
+        internal static Bitmap Fit(Bitmap source,int side)
+        {
+            var copy=new Bitmap(side,side,PixelFormat.Format32bppPArgb);
+            try
+            {
+                using(var g=Graphics.FromImage(copy))
+                using(var edge=new ImageAttributes())
+                {
+                    g.CompositingMode=CompositingMode.SourceCopy;
+                    edge.SetWrapMode(WrapMode.TileFlipXY);
+                    g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode=PixelOffsetMode.Half;
+                    g.DrawImage(source,new Rectangle(0,0,side,side),0,0,source.Width,source.Height,GraphicsUnit.Pixel,edge);
+                }
+                return copy;
+            }
+            catch{copy.Dispose();throw;}
+        }
+
+        // This is called only on the icon worker, once for a new app. Never
+        // replace an app-specific window icon with a generic executable icon.
+        internal static Bitmap Detail(string path,Bitmap current)
+        {
+            IntPtr handle=IntPtr.Zero;
+            Bitmap candidate=null;
+            bool use=false;
+            try
+            {
+                if(!LocalProgram(path) || (current!=null && current.Width>=64) || !File.Exists(path))
+                    return current;
+                if(SHDefExtractIconW(path,0,0,out handle,IntPtr.Zero,96)!=0 || handle==IntPtr.Zero)return current;
+                using(var icon=Icon.FromHandle(handle))candidate=icon.ToBitmap();
+                if(current!=null && (candidate.Width<=current.Width || !SameArtwork(current,candidate)))return current;
+                if(current!=null)current.Dispose();
+                use=true;
+                return candidate;
+            }
+            catch(Exception){return current;}
+            finally
+            {
+                if(!use && candidate!=null)candidate.Dispose();
+                if(handle!=IntPtr.Zero)DestroyIcon(handle);
+            }
+        }
+
         // Call on the worker. The caller owns the returned bitmap, including after HICON disposal.
         public static Bitmap Load(string target)
         {
@@ -123,13 +192,7 @@ namespace HardwareBar
                 using (Icon shellIcon = Icon.FromHandle(info.Icon))
                 using (Bitmap source = shellIcon.ToBitmap())
                 {
-                    copy = new Bitmap(32, 32, PixelFormat.Format32bppPArgb);
-                    using (Graphics g = Graphics.FromImage(copy))
-                    {
-                        g.CompositingMode = CompositingMode.SourceCopy;
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(source, new Rectangle(0, 0, 32, 32), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel);
-                    }
+                    copy=Fit(source,Math.Min(128,source.Width));
                     return copy;
                 }
             }

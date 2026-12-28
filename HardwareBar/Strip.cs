@@ -256,16 +256,17 @@ namespace HardwareBar
         {
             for (int i=0;i<2;i++)
             {
-                float y=i==0?12.1f:25.7f;
+                float y=Vertical?(i==0?10.5f:27f):(i==0?12.1f:25.7f);
                 Color c=i==0?Blue:Mint;
-                if(disk) Label(g,i==0?"R":"W",9,y,10,c,true,true);
+                if(disk) Label(g,i==0?"R":"W",9,y,Vertical?12:10,c,true,true);
                 else using (var p=Stroke(c,1.5f))
                 {
                     int sign=i==0?1:-1;
                     g.DrawLine(p,9,y-4*sign,9,y+4*sign);
                     Line(g,p,5.5f,y+sign,9,y+4.5f*sign,12.5f,y+sign);
                 }
-                Label(g,Reading.Speed(disk?(i==0?d.Read:d.Write):(i==0?d.Down:d.Up)),19,y,Docked?13:12,Ink);
+                string speed=Reading.Speed(disk?(i==0?d.Read:d.Write):(i==0?d.Down:d.Up));
+                Label(g,speed,Vertical?18:19,y,Vertical?(speed.Length>=8?13:14):Docked?13:12,Ink);
             }
         }
         void Gauge(Graphics g,string label,double value,Color c,bool memory)
@@ -289,8 +290,8 @@ namespace HardwareBar
             }
             else
             {
-                Label(g,label,32,11,11,Sub);
-                Label(g,Reading.N(value,"0","%"),32,25,14,Ink);
+                Label(g,label,32,Vertical?10:11,Vertical?12.5f:11,Sub);
+                Label(g,Reading.N(value,"0","%"),32,Vertical?26.5f:25,Vertical?16:14,Ink);
             }
         }
 
@@ -392,14 +393,16 @@ namespace HardwareBar
         }
         public void Draw(Graphics g,Reading d,float scale,Item hover,Countdown timer=null,
             Item prior=Item.None,float fraction=1f,Item pressed=Item.None,Func<Item,bool> opened=null,bool glassBuffer=false,bool clipPaused=false,
-            float appPhase=1f,Item tapped=Item.None,float tapPhase=1f)
+            float appPhase=1f,Item tapped=Item.None,float tapPhase=1f,LiquidGlass texture=null,
+            PointerLight pointer=default(PointerLight))
         {
             if(!glassBuffer)g.Clear(Base);
             var initial=g.Save();
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             g.ScaleTransform(scale,scale);
-            DrawSurface(g,glassBuffer,appPhase,scale);
+            bool liquid=DrawSurface(g,glassBuffer,appPhase,scale,texture);
+            DrawPointer(g,pointer,pressed!=Item.None);
             foreach(var cell in Cells)
             {
                 if(appPhase>=1 && !g.IsVisible(cell.X,cell.Y,cell.W,cell.H))continue;
@@ -452,7 +455,7 @@ namespace HardwareBar
                         for (int row=0;row<3;row++) for(int col=0;col<2;col++) g.FillEllipse(b,5+col*5,13+row*5,2,2);
                         break;
                     case Item.Divider:
-                        using(var p=new Pen(Theme.Track,1))
+                        using(var p=new Pen(Theme.Current.Glass?Color.FromArgb(49,Ink):Theme.Track,1))
                         {
                             if(Vertical) g.DrawLine(p,26,7,cell.W-26,7);
                             else g.DrawLine(p,7,9,7,cell.H-9);
@@ -484,10 +487,10 @@ namespace HardwareBar
                         Label(g,TimeLabel(now),Vertical?cell.W/2f:cell.W-clock/2f,Vertical?28:19,Docked?16:15,Blue,true,true);
                         break;
                     default:
-                        float f=Docked?1f:0.915f;
+                        float f=Vertical?1.08f:Docked?1f:0.915f;
                         if(i!=Item.Grip)f*=Theme.Current.IconSize/100f;
                         if(Theme.Current.Motion==2 && Theme.Animate)
-                            f*=held?.93f:1f+amount*.105f;
+                            f*=held?.94f:1f+amount*.075f;
                         g.TranslateTransform((cell.W-24*f)/2f,19-12*f);g.ScaleTransform(f,f); Symbol(g,i,d);
                         if(i==Item.Clips && clipPaused)
                         {
@@ -503,7 +506,7 @@ namespace HardwareBar
                 g.Restore(s);
             }
             DrawActiveMark(g,appPhase);
-            if(!Docked)
+            if(!Docked && !liquid)
                 using(var edge=Stroke(Color.FromArgb(54,70,89),1))
                 using(var border=Round(.5f,.5f,Width-1,Height-1,Theme.Current.Rounded?9:1)) g.DrawPath(edge,border);
             g.Restore(initial);

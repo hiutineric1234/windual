@@ -12,6 +12,7 @@ pub struct Appearance {
     pub glow: Color,
     pub shade: Color,
     pub finish: Option<usize>,
+    pub optics: windual_glass::liquid::Finish,
 }
 const DEFAULT: Appearance = Appearance {
     background: 0xff1b192c,
@@ -21,6 +22,7 @@ const DEFAULT: Appearance = Appearance {
     glow: 0xff7049dc,
     shade: 0xff394575,
     finish: Some(0),
+    optics: windual_glass::liquid::Finish::DEFAULT,
 };
 thread_local! { static CURRENT:Cell<Appearance> = const {Cell::new(DEFAULT)}; }
 pub fn current() -> Appearance {
@@ -68,6 +70,7 @@ fn parse(bytes: &[u8]) -> Option<Appearance> {
         glow: color("glow")?,
         shade: color("shade")?,
         finish,
+        optics: windual_glass::liquid::Finish::parse(&data)?,
     })
 }
 
@@ -138,6 +141,7 @@ pub fn fixture(style: usize, finish: Option<usize>) {
         glow: p.glow,
         shade: p.shade,
         finish,
+        optics: windual_glass::liquid::Finish::DEFAULT,
     });
 }
 #[test]

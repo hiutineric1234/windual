@@ -14,6 +14,7 @@ internal static class StyleTests
     }
     internal static void Run(string output)
     {
+        LiquidTests.Run(output);
         var original=Theme.Current;
         var cfg=new Settings{Target="PRIVATE_DISPLAY",OutputA="PRIVATE_ENDPOINT",RememberClips=true,HideWindowsBar=true,
             ColorStyle=3,Material=1,SyncBrowser=false,SyncIme=true};

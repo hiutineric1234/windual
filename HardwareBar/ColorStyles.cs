@@ -17,6 +17,7 @@ namespace HardwareBar
         internal const int Count=6, Custom=Count, Swatches=5;
         internal static readonly Color[] Bases=new Color[Swatches], Accents=new Color[Swatches];
         internal static readonly string[] Finishes={"regular","clear","frosted"};
+        internal static readonly string[] GlassSources={"auto","afterglow","wallpaper"};
         static readonly StyleColors[] styles=Load();
         static string last;
         internal static bool Failed {get;private set;}
@@ -69,7 +70,9 @@ namespace HardwareBar
             var cfg=Theme.Current;
             return "{\"version\":1,\"style\":\""+p.Name.ToLowerInvariant()+"\",\"glass\":"+Flag(cfg.Glass)+
                 ",\"transparency\":"+Flag(WindowsGlass.Transparency)+",\"material\":\""+(cfg.Glass?Finishes[cfg.Material]:"solid")+"\",\"syncBrowser\":"+Flag(cfg.SyncBrowser)+
-                ",\"syncIme\":"+Flag(cfg.SyncIme)+",\"background\":\""+Hex(p.Background)+"\",\"surface\":\""+Hex(p.Surface)+
+                ",\"syncIme\":"+Flag(cfg.SyncIme)+",\"liquidGlass\":"+Flag(cfg.LiquidGlass)+
+                ",\"lightTint\":"+Flag(cfg.LightTint)+",\"refraction\":"+Flag(cfg.Refraction)+
+                ",\"glassSource\":\""+GlassSources[cfg.GlassSource]+"\",\"background\":\""+Hex(p.Background)+"\",\"surface\":\""+Hex(p.Surface)+
                 "\",\"accent\":\""+Hex(p.Accent)+"\",\"secondary\":\""+Hex(p.Secondary)+
                 "\",\"text\":\"#F1F8FF\",\"muted\":\"#B2C5D9\",\"border\":\""+Hex(Theme.Mix(p.Surface,p.Accent,.31f))+
                 "\",\"glow\":\""+Hex(p.Glow)+"\",\"shade\":\""+Hex(p.Shade)+"\"}\n";

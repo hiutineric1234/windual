@@ -8,6 +8,7 @@ namespace HardwareBar
     {
         readonly Controller app;
         readonly GlassBuffer glass=new GlassBuffer();
+        readonly LiquidGlass texture;
         readonly AppBar shell=new AppBar();
         Strip layout;
         bool attached,placing,queued;
@@ -25,6 +26,7 @@ namespace HardwareBar
         public Toolbar(Controller owner,Screen screen)
         {
             app=owner; Target=screen;
+            texture=new LiquidGlass(this);
             hoverFrames.Tick+=HoverFrame;
             Text="Hardware Bar";
             AccessibleName="Hardware Bar";
@@ -71,6 +73,7 @@ namespace HardwareBar
             try
             {
                 var cfg=app.Config;
+                if(!PointerLight.Allowed)ClearLight();
                 BackColor=Strip.Base;
                 double opacity=cfg.Glass && WindowsGlass.Transparency?1d:cfg.Opacity/100d;
                 if(Math.Abs(Opacity-opacity)>.001)Opacity=opacity;
@@ -143,7 +146,7 @@ namespace HardwareBar
             int dy=(int)Math.Round(Math.Max(0,r.Height-h-margin*2)*app.Config.Y);
             Bounds=new Rectangle(r.X+margin+dx,r.Y+margin+dy,w,h);
             var old=Region;
-            using(var outline=Strip.Round(0,0,w,h,(app.Config.Rounded?9:1)*Factor)) Region=new Region(outline);
+            using(var outline=Strip.Round(0,0,w,h,(app.Config.Rounded?(LiquidGlass.Enabled?14:9):1)*Factor)) Region=new Region(outline);
             if(old!=null) old.Dispose();
         }
         protected override void OnHandleCreated(EventArgs e)
@@ -164,7 +167,8 @@ namespace HardwareBar
         {
             glass.Draw(e.Graphics,ClientSize,Visible,(g,alpha)=>
                 layout.Draw(g,app.Current,Factor,hover,app.Features.Timer,
-                    previousHover,HoverFraction,pressed,item=>app.PanelOpen(this,item),alpha,app.Features.Clips.Paused,AppPhase,Tapped,TapPhase));
+                    previousHover,HoverFraction,pressed,item=>app.PanelOpen(this,item),alpha,app.Features.Clips.Paused,AppPhase,Tapped,TapPhase,
+                    alpha?texture:null,pointer),e.ClipRectangle);
         }
         protected override void WndProc(ref Message m)
         {
@@ -225,6 +229,7 @@ namespace HardwareBar
                 Location=new Point(original.X+p.X-start.X,original.Y+p.Y-start.Y);
                 return;
             }
+            TrackLight(e.Location,true);
             var hit=Hit(e.Location);
             if(hit!=hover)
             {
@@ -252,7 +257,18 @@ namespace HardwareBar
         }
         protected override void OnMouseLeave(EventArgs e)
         {
+            TrackLight(Point.Empty,false);
             MoveHighlight(Item.None);base.OnMouseLeave(e);
+        }
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            if(!Visible)
+            {
+                ClearLight();
+                previousHover=hover=pressed=Item.None;
+                pressedButton=null;
+            }
+            base.OnVisibleChanged(e);
         }
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -341,7 +357,7 @@ namespace HardwareBar
         }
         protected override void Dispose(bool disposing)
         {
-            if(disposing) { attached=false;glass.Dispose();hoverFrames.Dispose();shell.Release();tip.Dispose(); }
+            if(disposing) { attached=false;glass.Dispose();texture.Dispose();hoverFrames.Dispose();shell.Release();tip.Dispose(); }
             base.Dispose(disposing);
         }
     }

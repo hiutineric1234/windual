@@ -147,6 +147,7 @@ dependencies = [
  "url",
  "windows",
  "windows-numerics",
+ "windual-optics",
 ]
 
 [[package]]
@@ -428,6 +429,10 @@ checksum = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37"
 dependencies = [
  "windows-link",
 ]
+
+[[package]]
+name = "windual-optics"
+version = "0.1.0"
 
 [[package]]
 name = "writeable"

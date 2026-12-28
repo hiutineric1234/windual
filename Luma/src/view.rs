@@ -16,7 +16,9 @@ mod notices_view;
 mod settings_view;
 #[path = "widget_view.rs"]
 mod widget_view;
+#[cfg(test)]
 pub use widget_view::draw_widget;
+pub use widget_view::draw_widget_surface;
 
 const INK: Color = 0xfffaf8ff;
 const TEXT: Color = 0xffdcd8ec;
@@ -41,7 +43,7 @@ thread_local! {
 pub fn edit_color(index: usize) -> Color {
     FIELDS.get()[usize::from(index != 0)]
 }
-fn theme(s: &State) -> windual_glass::Palette {
+pub(crate) fn theme(s: &State) -> windual_glass::Palette {
     windual_glass::palette(s.book.color_style).unwrap_or_else(|| windows_palette(s.accent))
 }
 fn windows_palette(system: Color) -> windual_glass::Palette {
@@ -96,6 +98,7 @@ impl Layout {
 }
 struct View<'a> {
     p: &'a Canvas,
+    launcher: Option<&'a crate::surface::Launcher>,
     s: &'a State,
     l: Layout,
     w: f32,
@@ -104,6 +107,15 @@ struct View<'a> {
     clip: Option<Rect>,
 }
 pub fn render(p: &Canvas, s: &State, w: f32, h: f32) -> Layout {
+    render_launcher(p, s, w, h, None)
+}
+pub fn render_launcher(
+    p: &Canvas,
+    s: &State,
+    w: f32,
+    h: f32,
+    launcher: Option<&crate::surface::Launcher>,
+) -> Layout {
     let style = theme(s);
     let accent = style.accent;
     FIELDS.set(if s.book.color_style == 0 {
@@ -113,6 +125,7 @@ pub fn render(p: &Canvas, s: &State, w: f32, h: f32) -> Layout {
     });
     let mut v = View {
         p,
+        launcher,
         s,
         w,
         h,
@@ -138,6 +151,9 @@ pub fn render(p: &Canvas, s: &State, w: f32, h: f32) -> Layout {
             p.stroke(r, 13., v.accent, 1.);
             p.label(r.inset(6.), &item.name, 13., 600, INK, 1);
         }
+    }
+    if let Some(a) = launcher {
+        a.end();
     }
     v.l
 }
@@ -191,6 +207,9 @@ impl View<'_> {
         let full = rect(0., 0., self.w, self.h);
         let glass = self.s.glass();
         let style = theme(self.s);
+        if let Some(art) = self.launcher {
+            art.draw(p, self.s, full, 0.);
+        }
         p.fill(
             full,
             0.,
@@ -515,6 +534,9 @@ impl View<'_> {
     fn glass(&self, r: Rect, c: Color) {
         let p = self.p;
         p.fill(r.shift(0., 4.), 21., 0x12090716);
+        if self.launcher.is_some_and(|a| a.draw(p, self.s, r, 21.)) {
+            return;
+        }
         p.gradient(r, 21., rgba(mix(c, INK, 0.53), 40), 0x0cffffff);
         p.stroke(r.inset(0.5), 21., rgba(mix(c, INK, 0.75), 51), 1.);
         if self.s.glass() {

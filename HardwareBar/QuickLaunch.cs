@@ -15,7 +15,34 @@ namespace HardwareBar
         public Item After=Item.None;
         internal const string ToolPrefix="hardwarebar:tool/";
         public bool IsTool {get{return Tool!=Item.None;}}
-        public Bitmap Icon;
+        Bitmap icon;
+        readonly Dictionary<int,Bitmap> sizes=new Dictionary<int,Bitmap>();
+        public Bitmap Icon
+        {
+            get{return icon;}
+            set
+            {
+                if(Object.ReferenceEquals(value,icon))return;
+                foreach(var cached in sizes.Values)cached.Dispose();
+                sizes.Clear();
+                if(icon!=null)icon.Dispose();
+                icon=value;
+            }
+        }
+        // Resting buttons use a native-pixel bitmap for each display. Never
+        // fill a persistent cache with the intermediate hover animation sizes.
+        internal Bitmap SizedIcon(int pixels)
+        {
+            if(icon==null || pixels==icon.Width || pixels<1 || pixels>256)return icon;
+            Bitmap cached;
+            if(sizes.TryGetValue(pixels,out cached))return cached;
+            if(sizes.Count>=3)
+            {
+                foreach(var image in sizes.Values)image.Dispose();
+                sizes.Clear();
+            }
+            return sizes[pixels]=ShortcutIcon.Fit(icon,pixels);
+        }
         public bool Requested;
         // Transient shelf metadata is never serialized as a shortcut.
         internal ShelfApp App;

@@ -9,9 +9,20 @@ namespace HardwareBar
         readonly BarEdge edgeMode;
         int trayPosition,trayLength;
 
-        void DrawSurface(Graphics g,bool glassBuffer,float phase,float scale)
+        Rectangle ShelfRect(int start,int span)
+        {
+            if(span<=0)return Rectangle.Empty;
+            return Vertical?new Rectangle(13,start-3,Width-26,span+6):
+                new Rectangle(start-3,3,span+6,LogicalHeight-6);
+        }
+        bool DrawSurface(Graphics g,bool glassBuffer,float phase,float scale,LiquidGlass texture)
         {
             var area=new Rectangle(0,0,Width,LogicalHeight);
+            int start=trayPosition+(int)Math.Round(trayShift*(1-phase));
+            int span=trayLength+(int)Math.Round(trayStretch*(1-phase));
+            var group=ShelfRect(start,span);
+            if(texture!=null && texture.Draw(g,area,ShelfRect(trayPosition,trayLength),group,scale,
+                    Docked?LiquidGlass.Kind.Dock:LiquidGlass.Kind.Floating,Vertical))return true;
             if(Theme.Current.Glass)WindowsGlass.Background(g,area,Vertical,false,glassBuffer);
             else using(var brush=new LinearGradientBrush(area,Theme.Mix(Base,Blue,.044f),Base,
                 Vertical?LinearGradientMode.Horizontal:LinearGradientMode.Vertical))
@@ -23,11 +34,7 @@ namespace HardwareBar
                 else {int x=edgeMode==BarEdge.Right?1:Width-1;g.DrawLine(line,x,0,x,LogicalHeight);}
             }
             if(!Docked)GlassLens.Draw(g,area,Theme.Current.Rounded?14:1,scale);
-            if(trayLength<=0)return;
-            int start=trayPosition+(int)Math.Round(trayShift*(1-phase));
-            int span=trayLength+(int)Math.Round(trayStretch*(1-phase));
-            var group=Vertical?new Rectangle(13,start-3,Width-26,span+6):
-                new Rectangle(start-3,3,span+6,LogicalHeight-6);
+            if(trayLength<=0 || group.IsEmpty)return false;
             using(var path=Round(group.X,group.Y,group.Width,group.Height,Theme.Current.Rounded?16:5))
             using(var bg=new LinearGradientBrush(group,Color.FromArgb(Theme.Current.Glass?41:20,Blue),Color.FromArgb(Theme.Current.Glass?15:10,Ink),
                 Vertical?LinearGradientMode.Vertical:LinearGradientMode.Horizontal))
@@ -35,6 +42,7 @@ namespace HardwareBar
             {g.FillPath(bg,path);g.DrawPath(outline,path);}
             // Don't allocate one lens for every intermediate animation frame.
             if(phase>=1 || trayStretch==0)GlassLens.Draw(g,group,Theme.Current.Rounded?16:5,scale);
+            return false;
         }
 
         void Highlight(Graphics g,Cell cell,float intensity,bool opened,bool pressed)
@@ -46,6 +54,7 @@ namespace HardwareBar
             float dy=Vertical?2:4;
             Fill(g,Color.FromArgb(alpha,Blue),inset,dy,cell.W-2*inset,cell.H-2*dy,
                 Theme.Current.Rounded?10:4);
+            LightRim(g,inset,dy,cell.W-2*inset,cell.H-2*dy,10,intensity,pressed);
             if(!opened)return;
             if(Vertical)
             {

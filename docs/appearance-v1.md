@@ -11,6 +11,10 @@ Windual publishes the current user's chosen colors in `%LOCALAPPDATA%\Windual\ap
   "glass": true,
   "transparency": true,
   "material": "regular",
+  "liquidGlass": true,
+  "lightTint": true,
+  "refraction": true,
+  "glassSource": "auto",
   "syncBrowser": true,
   "syncIme": true,
   "background": "#08172C",
@@ -32,6 +36,9 @@ Windual publishes the current user's chosen colors in `%LOCALAPPDATA%\Windual\ap
 | `glass` | Boolean indicating the user's preference. Use a solid surface where transparency is unavailable. |
 | `transparency` | Optional boolean reflecting Windows transparency availability. Use an opaque fallback when false. |
 | `material` | Optional finish. Use `clear`, `regular` (default) or `frosted` when glass is enabled. Use `solid` when glass is disabled. |
+| `liquidGlass` | Optional boolean, default true. False selects the lighter Windows glass path. Respect `glass`, `transparency` and local accessibility settings first. |
+| `lightTint`, `refraction` | Optional booleans, each defaulting to true. Clients that own an input image can bend its pixels. The image-free toolbar can adjust the appearance of the glass edge. |
+| `glassSource` | Optional desktop source. `auto` (default) uses a local wallpaper with Afterglow as fallback. `afterglow` requests Windual's bundled picture. `wallpaper` skips the bundled fallback. See [Liquid Glass](liquid-glass.md) for how the launcher and other surfaces use these settings. |
 | `syncBrowser`, `syncIme` | Optional booleans, default true. When its flag is false, the corresponding client returns to its own local theme. Client overrides take precedence. |
 | `background`, `surface` | Window background and raised cards or menus |
 | `accent`, `secondary` | Selection, focus and complementary highlights |
@@ -44,4 +51,4 @@ Each color is an opaque sRGB string of exactly seven characters in `#RRGGBB` for
 
 Read the file only when following Windual. Keep the last valid colors or the local theme if the file is missing, too large (over 4 KiB), malformed or an unsupported version. Allow unknown extra fields. Treat the contents as data and validate colors before using them. Read on launch and recheck on activation, on the next popup or after a file replacement. A client may provide an independent override. Follow Windows high contrast and reduced transparency preferences where supported.
 
-Windual is the sole writer. The file does not include wallpaper paths, clipboard history, shortcuts, window titles, browsing data or typed text. A style change leaves the desktop wallpaper and Windows personalization settings alone.
+Windual is the sole writer. The file does not include wallpaper paths, clipboard history, shortcuts, window titles, browsing data or typed text. Only the separate **Apply** and **Restore** wallpaper actions change the desktop background. **Pointer light** is local to the toolbar.

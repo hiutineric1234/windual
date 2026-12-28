@@ -56,6 +56,7 @@ namespace HardwareBar
         int y,top,offset,maxScroll,generation;
         string title,glyph,message;
         Part hover,down;
+        readonly LiquidGlass texture,sampleTexture;
         bool busy,closed;
         int Px(int value) {return (int)Math.Round(value*scale);}
         Point Logical(Point p){return new Point((int)Math.Floor(p.X/scale),(int)Math.Floor(p.Y/scale));}
@@ -63,6 +64,8 @@ namespace HardwareBar
                       List<Shortcut> shortcuts,IntPtr previous,BarTools tools=null,AppPicker picker=null)
         {
             features=tools??new BarTools(new Settings());
+            texture=new LiquidGlass(this);
+            sampleTexture=new LiquidGlass(this);
             choices=picker;
             anchor=source;scale=source.Scale;page=item;current=sample;seconds=showSeconds;
             foreground=previous;pins=shortcuts;
@@ -117,7 +120,7 @@ namespace HardwareBar
         protected override void Dispose(bool disposing)
         {
             closed=true;
-            if(disposing){glass.Dispose();transition.Dispose();toolFrames.Dispose();features.Exchange.Changed-=RatesChanged;CloseMusic();dialFrames.Dispose();features.Clips.Changed-=ClipsUpdated;meterTimer.Dispose();ticker.Dispose();tip.Dispose();}
+            if(disposing){glass.Dispose();texture.Dispose();sampleTexture.Dispose();transition.Dispose();toolFrames.Dispose();features.Exchange.Changed-=RatesChanged;CloseMusic();dialFrames.Dispose();features.Clips.Changed-=ClipsUpdated;meterTimer.Dispose();ticker.Dispose();tip.Dispose();}
             base.Dispose(disposing);
         }
         protected override bool ProcessCmdKey(ref Message msg,Keys key)
@@ -407,15 +410,19 @@ namespace HardwareBar
         }
         void PaintPanel(Graphics g,bool alpha)
         {
-            if(Theme.Current.Glass)WindowsGlass.Background(g,ClientRectangle,true,true,alpha);
-            else g.Clear(Strip.Base);
-            GlassLens.Draw(g,ClientRectangle,Theme.Current.Rounded?19:1,scale);
+            bool liquid=alpha && texture.Draw(g,ClientRectangle,Rectangle.Empty,Rectangle.Empty,scale,LiquidGlass.Kind.Panel,false);
+            if(!liquid)
+            {
+                if(Theme.Current.Glass)WindowsGlass.Background(g,ClientRectangle,true,true,alpha);
+                else g.Clear(Strip.Base);
+                GlassLens.Draw(g,ClientRectangle,Theme.Current.Rounded?19:1,scale);
+            }
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=alpha?System.Drawing.Text.TextRenderingHint.AntiAliasGridFit:
                 System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             g.ScaleTransform(scale,scale);
             int h=(int)(Height/scale);
-            DrawHeader(g,h);
+            DrawHeader(g,h,liquid);
             if(search!=null)
             {
                 Fill(g,new Rectangle(16,54,Body,40),8,Card);

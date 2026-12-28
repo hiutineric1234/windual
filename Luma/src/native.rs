@@ -3,7 +3,7 @@ use crate::{
     paint::Canvas,
     shell,
     state::{Hit, Page, Panel, Request, State},
-    view::{edit_color, render, Layout},
+    view::{edit_color, render_launcher, Layout},
 };
 use std::{cell::RefCell, mem::size_of, path::PathBuf, time::Instant};
 use windows::{
@@ -148,6 +148,7 @@ fn local(h: HWND, l: LPARAM) -> POINT {
 struct App {
     hwnd: HWND,
     desktop: Desktop,
+    launcher: crate::surface::Launcher,
     s: State,
     canvas: Canvas,
     l: Layout,
@@ -190,9 +191,11 @@ impl App {
             SendMessageW(*e, EM_SETLIMITTEXT, Some(WPARAM([180, 64, 4096][i])), None);
         }
         shell::theme(hwnd, &mut s);
+        let desktop = Desktop::new(hwnd)?;
         let mut instance = Self {
             hwnd,
-            desktop: Desktop::new()?,
+            launcher: crate::surface::Launcher::new(&desktop.pipeline),
+            desktop,
             s,
             canvas,
             l: Layout::default(),
@@ -307,11 +310,13 @@ impl App {
         if self.canvas.begin(w, h, 96. * self.scale).is_err() {
             return;
         }
-        let mut layout = render(
+        self.launcher.begin(&self.s, w, h, self.scale);
+        let mut layout = render_launcher(
             &self.canvas,
             &self.s,
             w as f32 / self.scale,
             h as f32 / self.scale,
+            Some(&self.launcher),
         );
         if self.s.scroll > layout.max_scroll + 0.1 {
             self.s.scroll = layout.max_scroll;
@@ -319,11 +324,13 @@ impl App {
             if self.canvas.begin(w, h, 96. * self.scale).is_err() {
                 return;
             }
-            layout = render(
+            self.launcher.begin(&self.s, w, h, self.scale);
+            layout = render_launcher(
                 &self.canvas,
                 &self.s,
                 w as f32 / self.scale,
                 h as f32 / self.scale,
+                Some(&self.launcher),
             );
         }
         if self.canvas.finish().is_err() {
@@ -800,6 +807,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             if let Some((glass, rows, style, material)) = suite::decode(command) {
                 let accepted = access(|w| {
+                    let optics_changed = w.desktop.pipeline.reload();
                     let old = (
                         w.s.book.glass,
                         w.s.book.extra.rows,
@@ -807,6 +815,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         w.s.book.material,
                     );
                     if old == (glass, rows, style, material) {
+                        if optics_changed {
+                            w.sync_desktop();
+                        }
                         return true;
                     }
                     w.s.book.glass = glass;
@@ -823,7 +834,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         w.s.notice("Could not save shared appearance and app settings.");
                         return false;
                     }
-                    if old.0 != glass || old.2 != style || old.3 != material {
+                    if old.0 != glass || old.2 != style || old.3 != material || optics_changed {
                         shell::theme(hwnd, &mut w.s);
                         w.sync_desktop();
                     } else {
@@ -928,6 +939,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 .unwrap_or(0),
             );
         }
+        crate::surface::READY => {
+            access(|w| {
+                w.desktop.accept_tiles(&w.s, &mut w.canvas);
+                if w.launcher.accept(&w.canvas) {
+                    redraw(hwnd);
+                }
+            });
+            return zero;
+        }
         n if n == WM_APP + 84 && wp.0 == 1 => {
             access(|w| {
                 w.s.notices.push(
@@ -988,6 +1008,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     w.s.music = Default::default();
                 }
                 let prior = w.s.desktop_ok;
+                if visible && w.launcher.accept(&w.canvas) {
+                    redraw(hwnd);
+                }
+                // A nested window notification can arrive while handling input.
+                w.desktop.accept_tiles(&w.s, &mut w.canvas);
                 w.desktop.check(&mut w.s, &mut w.canvas, false);
                 if w.s.preview.is_some()
                     && (w.s.book.extra.capture.hidden
@@ -1075,6 +1100,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             return zero;
         }
         WM_DISPLAYCHANGE => {
+            access(|w| w.desktop.pipeline.reset());
             SetTimer(Some(hwnd), RELOCATE, 850, None);
         }
         WM_SETTINGCHANGE if wp.0 == SPI_SETWORKAREA.0 as usize => {
@@ -1101,6 +1127,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_DWMCOLORIZATIONCOLORCHANGED | WM_THEMECHANGED | WM_SETTINGCHANGE => {
             access(|w| {
                 shell::theme(hwnd, &mut w.s);
+                if !w.s.glass()
+                    || (msg == WM_SETTINGCHANGE && wp.0 == SPI_SETDESKWALLPAPER.0 as usize)
+                {
+                    w.desktop.pipeline.reset();
+                }
                 w.sync_desktop();
             });
             redraw(hwnd);
@@ -1123,6 +1154,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             {
                 access(|w| {
                     w.s.dismiss();
+                    w.launcher.clear();
                     w.s.clear_search();
                     w.s.page = Page::Home;
                     w.s.group = 0;

@@ -4,7 +4,7 @@ Open **Tools → Capture** on the bar, choose a mode in the desktop **Capture** 
 
 ![Capture bar on a sample chart with Record video, Screenshot and Record GIF](../docs/capture-modes.png)
 
-The selector, recording controls and editor follow Windual's [local appearance settings](../docs/appearance-v1.md). Capture checks the theme when opening a selection or activating the editor. The Rust glass effect samples only the frozen selection image and draws behind the controls. Your exported screenshot, GIF, sticker or MP4 keeps its own colors.
+The selector, recording controls and editor follow Windual's [local appearance settings](../docs/appearance-v1.md). Capture checks the theme when opening a selection or activating the editor. The selector uses [Liquid Glass](../docs/liquid-glass.md) on a full-resolution crop of the existing frozen selection image. The glass and labels are drawn separately from the captured pixels. Your exported screenshot, GIF, sticker or MP4 keeps its own colors and chosen resolution.
 
 ## Keyboard and desktop access
 

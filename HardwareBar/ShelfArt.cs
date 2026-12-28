@@ -94,14 +94,30 @@ namespace HardwareBar
                 g.Restore(snapshot);
             }
         }
-        internal static void AppIcon(Graphics g,Shortcut pin,float size)
+        internal static void AppIcon(Graphics g,Shortcut pin,float size,bool resting=true)
         {
             float r=size/2;
             if(pin.Icon!=null)
             {
-                g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-                g.DrawImage(pin.Icon,new RectangleF(-r,-r,size,size));
+                using(var transform=g.Transform)
+                {
+                    // The desktop zoom can be fractional even on a 96 DPI
+                    // screen. Round the final box once in device coordinates.
+                    int pixels=Math.Max(1,(int)Math.Round(size*transform.Elements[0]));
+                    var dest=new Rectangle((int)Math.Round(transform.OffsetX-pixels*.5f),
+                        (int)Math.Round(transform.OffsetY-pixels*.5f),pixels,pixels);
+                    var image=resting?pin.SizedIcon(pixels):pin.Icon;
+                    var state=g.Save();
+                    g.ResetTransform();
+                    if(image.Size==dest.Size)g.DrawImageUnscaled(image,dest.Location);
+                    else
+                    {
+                        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                        g.PixelOffsetMode=PixelOffsetMode.Half;
+                        g.DrawImage(image,dest,0,0,image.Width,image.Height,GraphicsUnit.Pixel);
+                    }
+                    g.Restore(state);
+                }
                 return;
             }
             if(pin.Script)
@@ -140,6 +156,7 @@ namespace HardwareBar
             if(alpha>0)
             {
                 Fill(g,Color.FromArgb(alpha,Blue),cx-width/2,cy-height/2,width,height,Theme.Current.Rounded?11:4);
+                LightRim(g,cx-width/2,cy-height/2,width,height,11,hot,down);
                 if(active)using(var pen=new Pen(Color.FromArgb(58,Blue)))
                 using(var shape=Round(cx-width/2,cy-height/2,width,height,Theme.Current.Rounded?11:4))
                     g.DrawPath(pen,shape);
@@ -147,7 +164,7 @@ namespace HardwareBar
             float lift=full && !down?(hot+bounce)*(Vertical?3f:1.5f):0;
             float pop=full?(1-.28f*(1-enter)+.095f*(float)Math.Sin(enter*Math.PI)):1;
             float zoom=full?(1+hot*.14f)*(down?.9f:1-.10f*(1-tap)+.15f*bounce):1;
-            float size=Math.Min((Vertical?34:Docked?27:24)*Theme.Current.IconSize/100f*pop*zoom,
+            float size=Math.Min((Vertical?37.5f:Docked?28:24)*Theme.Current.IconSize/100f*pop*zoom,
                 Math.Min(width-3,height-(Vertical?3:0)));
             float x=cx+(Vertical?(edgeMode==BarEdge.Right?-lift:lift):0),y=cy-(Vertical?0:lift);
             if(item==Item.Tools)
@@ -184,7 +201,7 @@ namespace HardwareBar
                 // pointer and preview the active app on the list button.
                 var state=g.Save();
                 g.TranslateTransform(x-3,y-2);
-                AppIcon(g,ActiveOverflow,Math.Min(size,(Vertical?27:23)*pop));
+                AppIcon(g,ActiveOverflow,Math.Min(size,(Vertical?27:23)*pop),enter>=1 && hot==0 && tap>=1 && !down);
                 g.Restore(state);
                 float w=extra>9?24:18,bx=cx+(Vertical?11:6),by=cy+7;
                 Fill(g,Base,bx-w/2-1,by-8,w+2,16,8);
@@ -193,7 +210,7 @@ namespace HardwareBar
             }
             var saved=g.Save();
             g.TranslateTransform(x,y);
-            AppIcon(g,pin,size);
+            AppIcon(g,pin,size,enter>=1 && hot==0 && tap>=1 && !down);
             g.Restore(saved);
             if(app==null)return;
             if(app.Windows.Length>0 && !app.Active)

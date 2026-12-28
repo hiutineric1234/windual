@@ -45,6 +45,7 @@ namespace HardwareBar
         }
         void HoverFrame(object sender,EventArgs e)
         {
+            bool repaint=hoverTime.IsRunning || shelfTime.IsRunning || tapTime.IsRunning;
             if(hoverTime.ElapsedMilliseconds>=155 || !Theme.Animate || !Visible)
             {
                 hoverTime.Reset();previousHover=Item.None;
@@ -54,8 +55,9 @@ namespace HardwareBar
             {
                 tapTime.Reset();tapped=Item.None;tappedShortcut=null;
             }
-            if(!hoverTime.IsRunning && !shelfTime.IsRunning && !tapTime.IsRunning)hoverFrames.Stop();
-            Invalidate();
+            bool movingLight=StepLight(repaint);
+            if(!movingLight && !hoverTime.IsRunning && !shelfTime.IsRunning && !tapTime.IsRunning)hoverFrames.Stop();
+            if(repaint)Invalidate();
         }
         float HoverFraction {get{return hoverTime.IsRunning?TimerArt.Phase(hoverTime.ElapsedMilliseconds/155d):1f;}}
     }
@@ -103,13 +105,16 @@ namespace HardwareBar
             using(var pen=new Pen(color,width))
             using(var shape=Strip.Round(r.X+.5f,r.Y+.5f,r.Width-1,r.Height-1,radius))g.DrawPath(pen,shape);
         }
-        void DrawHeader(Graphics g,int h)
+        void DrawHeader(Graphics g,int h,bool liquid)
         {
             int radius=Math.Max(1,outlineRadius);
+            if(!liquid)
+            {
             using(var tint=new LinearGradientBrush(new Rectangle(0,0,W,104),
                 Color.FromArgb(25,Blue),Color.FromArgb(0,Blue),LinearGradientMode.Vertical))
             using(var shape=Strip.Round(0,0,W,Math.Min(h,104),radius))g.FillPath(tint,shape);
             Border(g,new Rectangle(0,0,W,h),radius,Theme.Current.Glass?Color.FromArgb(69,Ink):Theme.Mix(Strip.Base,Blue,.22f));
+            }
             int start=history.Count==0?15:46;
             var emblem=new Rectangle(start,11,33,33);
             Fill(g,emblem,11,Theme.Mix(Strip.Base,Blue,.14f));

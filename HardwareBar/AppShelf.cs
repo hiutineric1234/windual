@@ -124,7 +124,7 @@ namespace HardwareBar
             }
             foreach(var entry in old.Values)if(!next.Contains(entry) && entry.Icon!=null)
             {
-                entry.Icon.Dispose();entry.Icon=null;
+                entry.Icon=null;
             }
             if(!changed && Items.SequenceEqual(next))return false;
             Items=next;
@@ -143,7 +143,7 @@ namespace HardwareBar
         }
         public void Dispose()
         {
-            foreach(var pin in Items)if(Temporary(pin) && pin.Icon!=null)pin.Icon.Dispose();
+            foreach(var pin in Items)if(Temporary(pin))pin.Icon=null;
             Items.Clear();
         }
     }

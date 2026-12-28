@@ -10,6 +10,7 @@ path = "src/glass.rs"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+windual-optics = { version = "=0.1.0", path = "../Optics" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
@@ -32,3 +33,6 @@ opt-level = "s"
 lto = "thin"
 codegen-units = 1
 panic = "abort"
+
+[profile.release.package.windual-optics]
+opt-level = 3

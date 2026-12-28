@@ -15,6 +15,7 @@ namespace HardwareBar
         internal const int Connected=1<<20;
         readonly Action quit;
         int lastState=-1;
+        internal void RefreshAppearance(){lastState=-1;}
         IntPtr lastDesktop,failedDesktop;
         int retryAt,failedState=-1;
         [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageTimeoutW",ExactSpelling=true)]

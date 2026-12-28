@@ -92,7 +92,7 @@ internal static class Check
             example.Draw(g,sample,1,Item.None);
             img.Save(Path.Combine(output,"Shortcuts.png"),ImageFormat.Png);
         }
-        foreach(var pin in pins)if(pin.Icon!=null)pin.Icon.Dispose();
+        foreach(var pin in pins)pin.Icon=null;
         foreach(int n in new[]{0,1,3,10,48})
         foreach(int length in new[]{0,720,1080,1440,2560})
         foreach(BarEdge edge in new[]{BarEdge.Top,BarEdge.Left,BarEdge.Right})

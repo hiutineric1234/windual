@@ -21,13 +21,22 @@ If you hide the toolbar, open **Windual** again from Start or click its tray ico
 
 ## Colors and glass
 
-Choose a color under **Settings → Appearance** or right-click the bar and open **Appearance & effects → Colors**. Use **Windows** to follow the system accent, or pick **Ocean**, **Jade**, **Sunset**, **Orchid** or **Graphite**. Switch between **Clear**, **Regular**, **Frosted** and **Solid** without changing the palette. For a custom combination, go to **Layout → Custom colors** in the toolbar panel.
+Open **Settings → Appearance → Glass & sync**, or right-click a blank part of the toolbar and choose **Appearance & effects**.
 
-![Windual Colors panel and all six toolbar styles](docs/color-styles.png)
+| Tab | What you can change |
+| --- | --- |
+| **Colors** | Follow the Windows accent or pick Ocean, Jade, Sunset, Orchid or Graphite. Choose which companion apps can follow your colors. |
+| **Glass** | Choose Clear, Regular, Frosted or Solid. On a transparent finish, try the **Light tint** and **Refraction** switches in the live preview. **Windows glass** uses the lighter native backdrop. |
+| **Layout** | Mix custom colors, adjust opacity and change icon size and corners. |
+| **Effects** | Move the pointer along the bar to see a soft reflection. Switch off **Pointer light** independently, or set motion to **Off**. |
 
-**Sync apps** opens the same color panel. Choose **Neither**, **Sable**, **Flow** or **Both**. Compatible builds of the Sable browser and Flow IME can follow [the local style file](docs/appearance-v1.md). Their own settings can override the shared theme. Windual keeps your Windows personalization settings. Use **Preview** to open the optional [Afterglow wallpaper](Wallpapers/Afterglow.png).
+![Performance widget rendered with sample data over Afterglow](docs/performance-glass.png)
 
-The [shared Rust renderer](Luma/src/glass.rs) draws light and shade around the edges of controls. Windows supplies the backdrop for supported windows. Capture can also refract its already-frozen frame under the selector. The glass finishes take visual inspiration from [Glassloom](https://github.com/cloakyard/glassloom). Windual uses its existing Direct2D and Windows Forms interfaces.
+With **Desktop widget background → Auto**, widgets refract the local wallpaper at the display's native pixel size. The toolbar and its panels draw a transparent tint and highlights over the Windows backdrop. They never paint a wallpaper image inside the bar. Capture reuses its frozen selection image. The [shared Rust optics](Optics/src/lib.rs) draw the glass before text and controls. See [how the layers work](docs/liquid-glass.md) for limitations and performance settings.
+
+**Colors → Desktop wallpaper** lets you **Preview** [Afterglow](Wallpapers/Afterglow.png). Choose **Use on all displays → Apply** to change the Windows desktop. Use **Previous background → Restore** to return to the saved picture or solid color. Selecting a style alone keeps your desktop unchanged.
+
+Under **Also match colors in**, choose **Neither**, **Sable**, **Flow** or **Both**. Compatible builds of Sable and Flow can follow [the local style file](docs/appearance-v1.md). Each app controls its own rendering and can override the shared colors. Windual retains its Direct2D and Windows Forms interfaces, with visual inspiration from [Glassloom](https://github.com/cloakyard/glassloom).
 
 ## Apps and tools
 
@@ -50,12 +59,12 @@ Build.cmd
 Windual.exe
 ```
 
-The first build uses the pinned dependencies in `Luma/Cargo.lock` and `Capture/Cargo.lock`. Keep `Windual.exe` together with `WindualRecovery.exe`, `Luma\Luma.exe`, `Luma\windual_glass.dll`, `Wallpapers\Afterglow.png` and `Capture\WindualCapture.exe` in the built folder layout. In a source checkout, **Windual.cmd** also builds any missing components before launching. **Build.cmd test** runs both Rust test suites and the toolbar checks.
+Keep the `Optics`, `Luma` and `Capture` source folders together. The first build uses their pinned Rust dependencies. Keep `Windual.exe` together with `WindualRecovery.exe`, `Luma\Luma.exe`, `Luma\windual_glass.dll`, `Wallpapers\Afterglow.png` and `Capture\WindualCapture.exe` in the built folder layout. In a source checkout, **Windual.cmd** also builds any missing components before launching. **Build.cmd test** runs the portable optics tests, the Windows Rust suites and the toolbar checks.
 
 ## First use
 
 - **Open Windual** from the tray icon or the Start menu shortcut if installed. Click **Widgets**, then choose **Tools**, **Hardware** or **Groups**. Use **+ Add** to pin a card, or **Remove** to hide it. Right-click supported toolbar icons to show or remove the matching desktop widget.
-- **Manage startup** under **Settings → Start with Windows**. The single shortcut runs `Windual.exe --startup` to restore the bar and your pinned widgets without opening the manager. Choose **Toolbar settings** for monitors, position and shortcuts. Open **Sync apps** to choose the shared color style and finish.
+- **Manage startup** under **Settings → Start with Windows**. The single shortcut runs `Windual.exe --startup` to restore the bar and your pinned widgets without opening the manager. Choose **Toolbar settings** for monitors, position and shortcuts. Open **Glass & sync** to choose the shared color style and finish.
 - **Arrange the desktop** by dragging each title. Double-click a title to fold it. Drag the lower-right corner to resize. Open **Widgets → Lock layout** to prevent accidental moves.
 - **Check performance** by clicking a live widget. Under **Device → Top apps**, choose CPU, Memory or GPU, then choose 3, 5 or 8 apps. Select **Add to desktop** for a persistent panel. The toolbar's CPU, memory and GPU panels share these rankings. The Windual row groups its components so you can see their total private memory use.
 - **See frequent apps** under **Device → Most used → Start counting**. This is optional and starts from zero. Choose visits or active time for today or the last seven days. Pin **Most used** under **Widgets → Tools**.

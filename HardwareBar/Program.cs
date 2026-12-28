@@ -331,6 +331,7 @@ namespace HardwareBar
         void Restyle()
         {
             if(publishingStyles)ColorStyles.Publish();
+            if(desktopLink!=null)desktopLink.RefreshAppearance();
             foreach(var bar in bars)bar.Place();
             foreach(var window in panels.ToArray())window.Restyle();
         }
@@ -514,7 +515,7 @@ namespace HardwareBar
                 tray.Visible=false;tray.Dispose();
                 foreach(var bar in bars)bar.Dispose();
                 shelf.Dispose();
-                foreach(var link in Pins)if(link.Icon!=null)link.Icon.Dispose();
+                foreach(var link in Pins)link.Icon=null;
                 bars.Clear();
                 dispatcher.Dispose();
                 if(worker.Join(300)){stop.Dispose();samplingChange.Dispose();}

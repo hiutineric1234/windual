@@ -95,6 +95,11 @@ namespace HardwareBar
             });
             Note(!System.Windows.Forms.SystemInformation.IsMenuAnimationEnabled?
                 "Windows animations are off.":"Full adds panel transitions and enlarges icons as you hover.");
+            Tile("Pointer light",cfg.PointerLight?"On":"Off",()=>{
+                cfg.PointerLight=!cfg.PointerLight;UpdateStyle();
+            },"Follows your cursor on the glass bar",cfg.PointerLight,"\uE706");
+            if(cfg.PointerLight && (!cfg.Glass || cfg.Motion==0 || !WindowsGlass.Transparency))
+                Note("Pointer light needs glass, transparency and motion.");
             Caption("Interface sounds");
             Slider("Tap volume",cfg.InterfaceLevel,n=>{
                 cfg.InterfaceLevel=n;cfg.Save();
@@ -108,6 +113,7 @@ namespace HardwareBar
             Note("Taps play on open, back and confirm. Timer alerts have a separate volume.");
         }
         bool sizingPage;
+        bool glassPage;
         void StyleCard(int index,int x,int topY,int width)
         {
             var cfg=features.Config;
@@ -153,15 +159,7 @@ namespace HardwareBar
             for(int i=0;i<ColorStyles.Count;i++)
                 StyleCard(i,16+i%3*110,y+i/3*80,104);
             y+=160;
-            Caption("Finish");
-            int finish=!cfg.Glass?3:cfg.Material==1?0:cfg.Material==2?2:1;
-            Choices(new[]{"Clear","Regular","Frosted","Solid"},finish,i=>{
-                cfg.Glass=i!=3;
-                if(cfg.Glass)cfg.Material=i==0?1:i==1?0:2;
-                UpdateStyle();
-            });
             if(cfg.ColorStyle==ColorStyles.Custom)Note("Using your custom colors from Layout.");
-            if(cfg.Glass && !WindowsGlass.Transparency)Note("Windows transparency is off. A solid tint is active.");
             Caption("Also match colors in");
             Choices(new[]{"Neither","Sable","Flow","Both"},(cfg.SyncBrowser?1:0)+(cfg.SyncIme?2:0),i=>{
                 cfg.SyncBrowser=(i&1)!=0;cfg.SyncIme=(i&2)!=0;UpdateStyle();
@@ -169,20 +167,98 @@ namespace HardwareBar
             if(ColorStyles.Failed)
                 Tile("Couldn't update the shared colors","Retry",UpdateStyle);
             else Note("Sable browser and Flow IME can follow this style.");
-            var wallpaper=System.IO.Path.Combine(Windual.Root,"Wallpapers","Afterglow.png");
-            if(System.IO.File.Exists(wallpaper))
-                Tile("Afterglow wallpaper","Preview",()=>Host.Run(wallpaper),null,false,"\uEB9F");
+            WallpaperControls();
+        }
+        void GlassPage()
+        {
+            var cfg=features.Config;
+            Block(110,(g,r,hot)=>{
+                var box=Rectangle.Inflate(r,-24,-21);
+                var state=g.Save();
+                bool preview=sampleTexture.Draw(g,r,box,box,scale,LiquidGlass.Kind.Sample,false);
+                if(!preview)
+                {
+                    Fill(g,r,14,Theme.Surface);
+                    Fill(g,box,14,Card);
+                    Border(g,box,14,Theme.Track);
+                }
+                Label(g,preview?"Pure glass":!cfg.Glass?"Solid":!cfg.LiquidGlass?"Windows glass":"Windual",box,19,Ink,StringAlignment.Center);
+                g.Restore(state);
+            });
+            Caption("Finish");
+            int finish=!cfg.Glass?3:cfg.Material==1?0:cfg.Material==2?2:1;
+            Choices(new[]{"Clear","Regular","Frosted","Solid"},finish,i=>{
+                cfg.Glass=i!=3;
+                if(cfg.Glass)cfg.Material=i==0?1:i==1?0:2;
+                UpdateStyle();
+            });
+            if(!cfg.Glass){Note("Choose a transparent finish to enable glass effects.");return;}
+            if(!WindowsGlass.Transparency){Note("Windows transparency is off. A solid tint is active.");return;}
+            Caption("Rendering");
+            Choices(new[]{"Liquid Glass","Windows glass"},cfg.LiquidGlass?0:1,i=>{
+                cfg.LiquidGlass=i==0;UpdateStyle();
+            });
+            if(!cfg.LiquidGlass){Note("Uses the original lightweight Windows backdrop.");return;}
+            if(!GlassLens.CanOverlay)Note("The toolbar is using the Windows backdrop. Update the Windual glass DLL.");
+            Tile("Light tint",cfg.LightTint?"On":"Off",()=>{
+                cfg.LightTint=!cfg.LightTint;UpdateStyle();
+            },null,cfg.LightTint,"\uE706");
+            Tile("Refraction",cfg.Refraction?"On":"Off",()=>{
+                cfg.Refraction=!cfg.Refraction;UpdateStyle();
+            },null,cfg.Refraction,"\uE7B3");
+            Caption("Desktop widget background");
+            Choices(new[]{"Auto","Afterglow","Wallpaper"},cfg.GlassSource,i=>{
+                cfg.GlassSource=i;UpdateStyle();
+            });
+            Note(cfg.GlassSource==0?"Widgets follow your desktop. The toolbar uses pure glass with no image.":
+                cfg.GlassSource==1?"Use Afterglow in widgets and the manager. The toolbar stays clear.":
+                "Use the desktop picture for widgets only. The toolbar and manager stay clear.");
+        }
+        string wallpaperStatus;
+        bool changingWallpaper;
+        void WallpaperControls()
+        {
+            var path=System.IO.Path.Combine(Windual.Root,"Wallpapers","Afterglow.png");
+            bool present=System.IO.File.Exists(path), backup=System.IO.File.Exists(Wallpaper.Backup);
+            if(!present && !backup)return;
+            Caption("Desktop wallpaper");
+            if(present)
+            {
+                Tile("Afterglow","Preview",()=>Host.Run(path),null,false,"\uEB9F");
+                Tile("Use on all displays","Apply",()=>ChangeWallpaper(path,false),null,false,"\uE73E");
+            }
+            if(backup)Tile("Previous background","Restore",()=>ChangeWallpaper(path,true),null,false,"\uE7A7");
+            if(wallpaperStatus!=null)Note(wallpaperStatus);
+        }
+        void ChangeWallpaper(string path,bool restore)
+        {
+            if(changingWallpaper)return;
+            changingWallpaper=true;
+            wallpaperStatus="Updating the desktop…";
+            var thread=new System.Threading.Thread(new System.Threading.ThreadStart(delegate{
+                var result=Wallpaper.Change(path,restore);
+                try{BeginInvoke((Action)delegate{
+                    if(closed || IsDisposed)return;
+                    changingWallpaper=false;
+                    wallpaperStatus=result;
+                    Build();
+                });}catch(InvalidOperationException){}
+            }));
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.IsBackground=true;
+            thread.Start();
         }
         void AppearancePage()
         {
             Header("Appearance","\uE790");
             var cfg=features.Config;
-            int tab=effectsPage?2:sizingPage?1:0;
-            Choices(new[]{"Colors","Layout","Effects"},tab,i=>{
-                effectsPage=i==2;sizingPage=i==1;offset=0;
+            int tab=effectsPage?3:sizingPage?2:glassPage?1:0;
+            Choices(new[]{"Colors","Glass","Layout","Effects"},tab,i=>{
+                effectsPage=i==3;sizingPage=i==2;glassPage=i==1;offset=0;
                 if(i!=tab)PlayTransition(i<tab?-1:1);
             });
             if(effectsPage){EffectsPage();return;}
+            if(glassPage){GlassPage();return;}
             if(!sizingPage){ColorsPage();return;}
             bool custom=cfg.ColorStyle==ColorStyles.Custom;
             if(!custom)
@@ -204,7 +280,9 @@ namespace HardwareBar
             Choices(new[]{"Rounded","Square"},cfg.Rounded?0:1,i=>{cfg.Rounded=i==0;UpdateStyle();});
             y+=8;
             Tile("Restore original appearance","",()=>{
-                cfg.Glass=false;cfg.ColorStyle=ColorStyles.Custom;cfg.Material=cfg.Background=cfg.Accent=0;cfg.Opacity=cfg.IconSize=100;cfg.Rounded=true;UpdateStyle();
+                cfg.Glass=false;cfg.ColorStyle=ColorStyles.Custom;cfg.Material=cfg.Background=cfg.Accent=0;
+                cfg.Opacity=cfg.IconSize=100;cfg.Rounded=true;
+                cfg.LiquidGlass=cfg.LightTint=cfg.Refraction=cfg.PointerLight=true;cfg.GlassSource=0;UpdateStyle();
             },null,false,"\uE777");
         }
     }
