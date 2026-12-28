@@ -37,7 +37,7 @@ impl View<'_> {
             } else if s.frequency.error {
                 "Could not save local usage history."
             } else if cfg.tracking {
-                "Counting visits and active time on this PC"
+                "Select an app to open it or return to its window"
             } else {
                 "Visit counting is off"
             },
@@ -117,7 +117,7 @@ impl View<'_> {
         self.glass(body, if history { LINES[1] } else { LINES[0] });
         let foot = area.b() - 43.;
         if history {
-            self.history_table(body.inset(14.), false);
+            self.history_table(body.inset(14.), None);
             self.button(
                 rect(area.x, foot, 136., 36.),
                 Hit::TrackUsage,
@@ -254,13 +254,26 @@ impl View<'_> {
             }
         }
     }
-    pub(super) fn history_table(&mut self, body: Rect, compact: bool) {
+    pub(super) fn history_table(
+        &mut self,
+        body: Rect,
+        mut desktop: Option<(&mut crate::widgets::Targets, crate::widgets::Interaction)>,
+    ) {
+        use crate::widgets::Part;
         let s = self.s;
         let p = self.p;
-        let list = s.frequency.ranking();
+        let compact = desktop.is_some();
+        let list = if compact {
+            s.frequency.quick_rows()
+        } else {
+            s.frequency.ranking()
+        };
         if list.is_empty() {
             let active = s.book.extra.tracking;
-            let title = if active {
+            let no_apps = compact && !s.frequency.ranking().is_empty();
+            let title = if no_apps {
+                "No available apps"
+            } else if active {
                 "No visits yet"
             } else {
                 "Counting is off"
@@ -275,7 +288,9 @@ impl View<'_> {
             );
             p.label(
                 rect(body.x, body.cy() - 7., body.w, 25.),
-                if active {
+                if no_apps {
+                    "Click to view all usage history."
+                } else if active {
                     "Use an app for at least two seconds."
                 } else if compact {
                     "Click here to set up Most used."
@@ -301,8 +316,9 @@ impl View<'_> {
         }
         let size = if compact { 12.5 } else { 14. };
         let header = if compact { 25. } else { 33. };
-        let col = (body.w * 0.22).clamp(83., 142.);
-        let x = body.r() - 2. * col;
+        let col = (body.w * 0.195).clamp(78., 142.);
+        let action = if compact { 27. } else { 36. };
+        let x = body.r() - 2. * col - action;
         let by_time = s.frequency.by_time;
         p.label(
             rect(body.x + 9., body.y, x - body.x - 10., header),
@@ -337,12 +353,21 @@ impl View<'_> {
         for (i, (name, item)) in list.iter().take(max).enumerate() {
             let y = body.y + header + i as f32 * h;
             let r = rect(body.x, y + 1., body.w, h - 2.);
-            let live = !compact && s.frequency.active_window(name).is_some();
-            let hot = live && self.add(r, Hit::SwitchApp(i));
+            let key = crate::frequent::identity(name);
+            let live = s.frequency.active_window(name).is_some();
+            let (hot, pressed) = if let Some((targets, ui)) = &mut desktop {
+                let part = Part::Frequent(key);
+                targets.add(r, part);
+                (ui.hover == Some(part), ui.pressed == Some(part))
+            } else {
+                (self.add(r, Hit::SwitchApp(key)), false)
+            };
             p.fill(
                 r,
                 8.,
-                if hot {
+                if pressed {
+                    rgba(MINT, 62)
+                } else if hot {
                     rgba(MINT, 45)
                 } else if i == 0 {
                     rgba(MINT, 24)
@@ -350,14 +375,49 @@ impl View<'_> {
                     0x09ffffff
                 },
             );
-            let name = caption(name);
+            let label = caption(name);
+            let d = (h - 9.).clamp(18., 31.);
+            let icon = rect(body.x + 8., r.cy() - d * 0.5, d, d);
+            let link = s
+                .catalog
+                .iter()
+                .find(|l| l.name.eq_ignore_ascii_case(&label) || l.name.eq_ignore_ascii_case(name));
+            if let Some(link) = link {
+                self.icon(icon, link);
+            } else {
+                let c = LINES[(key % LINES.len() as u64) as usize];
+                p.fill(icon, d * 0.29, rgba(c, 42));
+                let initial = label
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string();
+                p.label(icon, &initial, d * 0.54, 650, c, 1);
+            }
+            if live {
+                p.fill(rect(icon.r() - 5., icon.b() - 5., 7., 7.), 3.5, MINT);
+            }
+            let left = icon.r() + 9.;
             p.label(
-                rect(body.x + 10., y, x - body.x - 12., h),
-                &if live { format!("{name}  ↗") } else { name },
+                rect(left, y, (x - left - 4.).max(1.), h),
+                &label,
                 size,
                 550,
                 INK,
                 0,
+            );
+            p.glyph(
+                rect(body.r() - action, y, action, h),
+                if live { '\u{e8a7}' } else { '\u{e76c}' },
+                if compact { 12. } else { 14. },
+                if hot {
+                    INK
+                } else if live {
+                    MINT
+                } else {
+                    DIM
+                },
             );
             p.label(
                 rect(x, y, col, h),

@@ -191,6 +191,7 @@ namespace HardwareBar
         Item Hit(Point p){return layout.Hit(p.X/Factor,p.Y/Factor,AppPhase);}
         internal Item FindButton(Item item)
         {
+            if(layout.GroupTools && item==Item.Search)return Item.Search;
             if(layout.GroupTools && (item==Item.Screenshot || item==Item.AddShortcut || ToolPicker.Find(item)!=null))
                 return Item.Tools;
             int index=app.Buttons.FindIndex(s=>s.Tool==item);

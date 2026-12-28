@@ -149,6 +149,15 @@ namespace HardwareBar
         {
             if(bar.IsDisposed)return;
             if(item==Item.Screenshot){CameraMenu(bar.Target,anchor);return;}
+            if(item==Item.AddShortcut)
+            {
+                ClosePanel();
+                if(menu!=null)menu.Dispose();
+                menu=BarMenuRenderer.CreateMenu();
+                Add(menu.Items,"Pin app or script…",()=>EditLink(null,anchor));
+                BarMenuRenderer.ShowHere(menu,anchor);
+                return;
+            }
             var tool=ToolPicker.Find(item);
             if(tool==null)return;
             ClosePanel();
@@ -206,8 +215,10 @@ namespace HardwareBar
         }
         void LaunchMenu(ToolStripItemCollection parent,Point p)
         {
+            Add(parent,"Search apps…",()=>OpenAt(p,Item.Search));
             if(Config.GroupTools)
             {
+                Add(parent,"Show search button",()=>ToggleButton(Item.Search),!Config.Hidden.Contains(Item.Search));
                 Add(parent,"Open tools",()=>OpenAt(p,Item.Tools));return;
             }
             Add(parent,"Manage shortcuts…",()=>OpenAt(p,Item.AddShortcut));

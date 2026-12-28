@@ -93,6 +93,16 @@ namespace HardwareBar
             m.Result=IntPtr.Zero;
             if(disposed || !Companion(m.WParam))return;
             long raw=m.LParam.ToInt64();
+            if(raw==SelectionReady)
+            {
+                if(OpenFrequent==null)return;
+                IntPtr peer=m.WParam;
+                try{
+                    dispatch.BeginInvoke((Action)delegate{ReadSelection(peer);});
+                    m.Result=new IntPtr(1);
+                }catch(InvalidOperationException){}
+                return;
+            }
             if(raw!=Exit && !IsPreference(raw))return;
             int command=(int)raw;
             try

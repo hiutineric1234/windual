@@ -44,7 +44,7 @@ pub enum Hit {
     ClearVisits,
     UsagePeriod(bool),
     UsageTime(bool),
-    SwitchApp(usize),
+    SwitchApp(u64),
     LockWidgets,
     ResetWidgets,
     Exit,
@@ -89,6 +89,7 @@ pub enum Hit {
 pub enum Request {
     None,
     Launch(Link),
+    QuickOpen(String),
     Browse(Kind),
     Quit,
     Minimize,
@@ -373,21 +374,30 @@ impl State {
         match hit {
             Hit::UsagePeriod(today) => self.frequency.today = today,
             Hit::UsageTime(time) => self.frequency.by_time = time,
-            Hit::SwitchApp(index) => {
-                if let Some(h) = self
+            Hit::SwitchApp(key) => {
+                if self.session_locked {
+                    return Request::None;
+                }
+                let Some((name, _)) = self
                     .frequency
                     .ranking()
-                    .get(index)
-                    .and_then(|(n, _)| self.frequency.active_window(n))
-                {
+                    .into_iter()
+                    .find(|(n, _)| crate::frequent::identity(n) == key)
+                else {
+                    return Request::None;
+                };
+                if let Some(h) = self.frequency.active_window(&name) {
                     unsafe {
                         use windows::Win32::UI::WindowsAndMessaging::*;
                         if IsIconic(h).as_bool() {
                             let _ = ShowWindowAsync(h, SW_RESTORE);
                         }
-                        let _ = SetForegroundWindow(h);
+                        if SetForegroundWindow(h).as_bool() {
+                            return Request::None;
+                        }
                     }
                 }
+                return Request::QuickOpen(name);
             }
             Hit::ClearVisits => {
                 if self

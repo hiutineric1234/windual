@@ -347,6 +347,7 @@ internal static class Check
             var output=args[0];
             StyleTests.Run(output);
             ShelfTests.Run(output);
+            FinderTests.Run();
             if(args.Contains("--shelf-only"))return 0;
             CaptureTests.Run(output);
             ActivityTests.Run(output);
@@ -670,7 +671,6 @@ namespace HardwareBar
             micState.Inputs.Add(new Microphone.Input{Id="a",Name="USB microphone"});
             micState.Inputs.Add(new Microphone.Input{Id="b",Name="Wireless headset"});
             micPeak=.22f;
-            apps=new List<Shortcut>{new Shortcut("Calculator","sample-calc"),new Shortcut("Notepad","sample-note")};
             Build();
         }
         void Picture(string path)
@@ -799,7 +799,7 @@ namespace HardwareBar
             foreach(Item kind in Enum.GetValues(typeof(Item)))
             {
                 if(kind<=Item.Grip || kind==Item.Divider || kind>=Item.None ||
-                    kind==Item.Actions || kind==Item.Microphone || kind==Item.Quick)continue;
+                    kind==Item.Actions || kind==Item.Microphone || kind==Item.Quick || kind==Item.Search)continue;
                 var bar=new Rectangle(area.Left,area.Top,82,area.Height);
                 var anchor=new PanelAnchor(bar,new Rectangle(bar.Left,bar.Bottom-160,82,35),BarEdge.Left,area,scale);
                 long ms=0;
@@ -829,15 +829,6 @@ namespace HardwareBar
                         pop.Picture(path+"Mixer");
                     }
                     if(kind==Item.Wifi){pop.wifi=true;pop.Build();pop.Picture(path+"On");}
-                    if(kind==Item.Search)
-                    {
-                        if(pop.parts.Any(p=>p.Hint!=null && p.Hint.StartsWith(Shortcut.ToolPrefix)))
-                            throw new Exception("Tool leaked into app search");
-                        pop.search.Text="Clipboard";
-                        if(pop.firstResult!=null)throw new Exception("Duplicate clipboard in app search");
-                        pop.search.Text="note";
-                        if(pop.firstResult==null || pop.firstResult.Label!="Notepad")throw new Exception("Local app search");
-                    }
                 }
             }
         }

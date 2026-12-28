@@ -487,6 +487,7 @@ impl Desktop {
                 Part::Shortcut(_)
                 | Part::Manage
                 | Part::Activity
+                | Part::Frequent(_)
                 | Part::Add
                 | Part::Media(_)
                 | Part::Screenshot
@@ -777,6 +778,7 @@ impl Desktop {
                             self.repaint(i, c, s);
                             None
                         }
+                        Part::Frequent(key) => Some(Hit::SwitchApp(key)),
                         Part::Activity => Some(Hit::Go(match id {
                             Widget::TopApps => Page::TopApps,
                             Widget::Frequent => Page::Frequent,
@@ -830,7 +832,9 @@ unsafe fn widget_action(main: HWND, hit: Hit) {
         return;
     }
     let script_or_editor = access(|w| {
-        if let Hit::Open(k) = hit {
+        if matches!(hit, Hit::SwitchApp(_)) {
+            false
+        } else if let Hit::Open(k) = hit {
             w.s.book
                 .get(k)
                 .is_some_and(|v| v.kind == library::Kind::Script)

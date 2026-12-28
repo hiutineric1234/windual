@@ -519,6 +519,17 @@ unsafe fn send(hwnd: HWND, action: Hit) {
         Request::Input(i) => {
             access(|q| q.focus(i));
         }
+        Request::QuickOpen(name) => {
+            if !crate::app_feed::quick_open(hwnd, name) {
+                access(|q| {
+                    q.s.notice("Open Windual to use app search and quick launch.")
+                });
+                if !IsWindowVisible(hwnd).as_bool() {
+                    let _ = PostMessageW(Some(hwnd), WM_WAKE, WPARAM(2), LPARAM(0));
+                }
+                redraw(hwnd);
+            }
+        }
         Request::Launch(link) => {
             if let Err(err) = shell::launch(hwnd, &link) {
                 access(|q| q.s.error(err));
@@ -774,6 +785,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             if wp.0 == 0 || !suite::peer(HWND(wp.0 as _)) {
                 return zero;
             }
+            if command == crate::app_feed::READ_CLICK {
+                if access(|w| !w.s.session_locked) != Some(true) {
+                    crate::app_feed::clear_pending();
+                    return zero;
+                }
+                return LRESULT(crate::app_feed::reply_click(hwnd, HWND(wp.0 as _)) as isize);
+            }
             if command == crate::app_feed::SUGGEST {
                 let names = access(|w| {
                     if w.s.book.extra.tracking && !w.s.session_locked {
@@ -783,7 +801,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     }
                 })
                 .unwrap_or_default();
-                crate::app_feed::send_suggestions(hwnd, HWND(wp.0 as _), &names);
+                if let Some(mask) = crate::app_feed::send_suggestions(hwnd, HWND(wp.0 as _), &names)
+                {
+                    access(|w| w.s.frequency.set_available(&names, mask));
+                }
                 return LRESULT(1);
             }
             if matches!(command, crate::app_feed::START | crate::app_feed::STOP) {
@@ -980,6 +1001,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                             | WTS_REMOTE_DISCONNECT
                             | WTS_SESSION_LOGOFF
                     );
+                    if w.s.session_locked {
+                        w.s.frequency.pause();
+                    }
                     // Drop the preview immediately, even if the bar is busy.
                     // Unlock creates a fresh subscription with a new challenge.
                     w.s.clips = Default::default();
@@ -999,7 +1023,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         redraw(hwnd);
                     }
                 }
-                if w.s.book.extra.tracking {
+                if w.s.book.extra.tracking && !w.s.session_locked {
                     w.s.frequency.poll();
                 }
                 if w.desktop.shown(&w.s, crate::widgets::Widget::Music) {

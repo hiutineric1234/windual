@@ -12,6 +12,14 @@ pub struct AppLoad {
 pub fn caption(name: &str) -> String {
     match name.to_lowercase().as_str() {
         "chrome" => "Chrome".into(),
+        "chatgpt" => "ChatGPT".into(),
+        "whatsapp" | "whatsapp.root" => "WhatsApp".into(),
+        "calculatorapp" => "Calculator".into(),
+        "notepad" => "Notepad".into(),
+        "mspaint" => "Paint".into(),
+        "winstore.app" => "Microsoft Store".into(),
+        "ms-teams" => "Teams".into(),
+        "steamwebhelper" => "Steam".into(),
         "msedge" => "Edge".into(),
         "firefox" => "Firefox".into(),
         "explorer" => "File Explorer".into(),

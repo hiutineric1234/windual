@@ -18,7 +18,11 @@ namespace HardwareBar
             clipboardRuntime=true;
             Features.Clips.Enable(Config.RememberClips);
             Features.SyncClipPrivacy();
-            try{desktopLink=new DesktopLink(Features,dispatcher,ExitThread);}
+            try{
+                desktopLink=new DesktopLink(Features,dispatcher,ExitThread);
+                desktopLink.OpenFrequent=OpenFrequentApp;
+                desktopLink.AvailableApps=AvailableFrequent;
+            }
             catch(System.ComponentModel.Win32Exception){}
         }
     }
@@ -86,6 +90,7 @@ namespace HardwareBar
             m.Result=IntPtr.Zero;
             if(disposed || m.LParam==IntPtr.Zero || !Companion(m.WParam))return;
             var info=(Buffer)Marshal.PtrToStructure(m.LParam,typeof(Buffer));
+            if(info.Tag==new IntPtr(SelectionPacket)){m.Result=ReceiveSelection(m.WParam,info);return;}
             if(info.Tag==new IntPtr(SuggestPacket)){m.Result=ReceiveSuggestions(m.WParam,info);return;}
             if(info.Tag==new IntPtr(UsagePacket)){m.Result=ReceiveApps(m.WParam,info);return;}
             if(info.Tag!=new IntPtr(Request) || info.Size!=24 || info.Data==IntPtr.Zero)return;

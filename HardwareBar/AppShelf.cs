@@ -172,24 +172,14 @@ namespace HardwareBar
         {
             if(catalogStarted || recommended.Length==0)return;
             catalogStarted=true;
-            int epoch=scanEpoch;
-            ThreadPool.QueueUserWorkItem(delegate{
-                var list=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-                try{
-                    RememberProgram(list,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"));
-                    foreach(var s in Flyout.Applications(true))
-                    {
-                        if(disposed || scanEpoch!=epoch)return;
-                        string target=ShortcutIcon.ProgramFor(s.Target);
-                        if(target!=null)RememberProgram(list,target);
-                    }
-                }catch(Exception){/* Keep the session fallback for an unavailable Start menu. */}
-                try{dispatcher.BeginInvoke((Action)delegate{
-                    if(disposed || scanEpoch!=epoch || recommended.Length==0)return;
-                    foreach(var path in list.Values)if(path!=null)RememberProgram(knownPrograms,path);
-                    RefreshShelf();
-                });}catch(InvalidOperationException){}
-            });
+            if(searchIndex!=null)RememberCatalog();
+            else LoadFinder();
+        }
+        void RememberCatalog()
+        {
+            if(recommended.Length==0 || searchIndex==null)return;
+            foreach(var app in searchIndex)if(app.Program!=null)RememberProgram(knownPrograms,app.Program);
+            RefreshShelf();
         }
         void ForgetSuggestions()
         {
@@ -200,13 +190,14 @@ namespace HardwareBar
         void PollShelf()
         {
             bool visible=!hidden && !shelfLocked && bars.Any(b=>b.Visible);
-            bool wanted=visible && Config.Suggestions>0 && desktopLink!=null;
+            bool wanted=visible && (Config.Suggestions>0 || finder!=null) && desktopLink!=null;
             var names=desktopLink==null?new string[0]:desktopLink.Suggest(wanted);
             if(!recommended.SequenceEqual(names))
             {
                 if(names.Length==0)ForgetSuggestions();
                 else recommended=names;
                 RefreshShelf();
+                if(finder!=null)finder.SetFrequent(recommended);
             }
             if(!visible || scanInProgress)return;
             LoadProgramCatalog();
@@ -247,6 +238,7 @@ namespace HardwareBar
         {
             shelfLocked=locked;scanStarted=0;
             if(locked){
+                ClearFinder();
                 if(desktopLink!=null)desktopLink.Suggest(false);
                 ForgetSuggestions();windowList=new AppWindow[0];RefreshShelf();
             }

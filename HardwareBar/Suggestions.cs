@@ -9,6 +9,11 @@ namespace HardwareBar
     internal sealed partial class DesktopLink
     {
         const int SuggestPacket=0x57444631, SuggestRequest=0x610;
+        const int SelectionPacket=0x57444632,SelectionReady=0x511,SelectionRequest=0x1611;
+        internal Action<string> OpenFrequent;
+        internal Func<string[],int> AvailableApps;
+        IntPtr selecting;
+        string selection;
         IntPtr requesting;
         int nextRequest,expires;
         static readonly string[] NoNames=new string[0];
@@ -39,7 +44,38 @@ namespace HardwareBar
             if(result==null)return IntPtr.Zero;
             expires=unchecked(Environment.TickCount+6500);
             names=result;
-            return new IntPtr(1);
+            // A valid mask reports only which of the ranked names the host
+            // can open. A legacy host returns 1, as does an unfinished index.
+            int mask=AvailableApps==null?-1:AvailableApps(result);
+            return new IntPtr(mask<0?1:0x10000|(mask&0xffff));
+        }
+        // The initial notification carries no app identifier. Read a single
+        // pending click back from the verified sibling. Only accept its
+        // reply during that call, and never run anything in the window proc.
+        void ReadSelection(IntPtr peer)
+        {
+            if(disposed || selecting!=IntPtr.Zero || !Companion(peer))return;
+            IntPtr ok;
+            string name=null;
+            selecting=peer;selection=null;
+            try
+            {
+                // Allow the nested WM_COPYDATA reply while waiting.
+                if(SendCommand(peer,ToDesktop,Handle,new IntPtr(SelectionRequest),2,350,out ok)!=IntPtr.Zero &&
+                    ok==new IntPtr(1))name=selection;
+            }
+            finally{selecting=IntPtr.Zero;selection=null;}
+            if(!disposed && name!=null && OpenFrequent!=null)OpenFrequent(name);
+        }
+        IntPtr ReceiveSelection(IntPtr peer,Buffer packet)
+        {
+            if(selecting==IntPtr.Zero || selecting!=peer || selection!=null || packet.Size<4 ||
+                packet.Size>483 || packet.Data==IntPtr.Zero)return IntPtr.Zero;
+            var bytes=new byte[packet.Size];
+            Marshal.Copy(packet.Data,bytes,0,bytes.Length);
+            var parsed=DecodeSuggestions(bytes);
+            if(parsed==null || parsed.Length!=1)return IntPtr.Zero;
+            selection=parsed[0];return new IntPtr(1);
         }
         // Display names only. The host resolves these against its own set
         // of known local apps. Never run a string received from the desktop.

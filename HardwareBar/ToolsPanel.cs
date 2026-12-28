@@ -12,10 +12,10 @@ namespace HardwareBar
         readonly Part[] toolTiles=new Part[GridTools.Length];
         internal Func<Item,bool> OpenPinnedTool;
         internal static readonly Item[] GridTools={
-            Item.Screenshot,Item.Countdown,Item.Clips,Item.Search,Item.Music,Item.Calculator
+            Item.Screenshot,Item.Countdown,Item.Clips,Item.AddShortcut,Item.Music,Item.Calculator
         };
-        static readonly string[] GridTitles={"Capture","Timer","Clipboard","Find app","Music","Calculator"};
-        static readonly string[] GridGlyphs={"\uE722","\uE916","\uE77F","\uE721","\uE8D6","\uE8EF"};
+        static readonly string[] GridTitles={"Capture","Timer","Clipboard","Pin app","Music","Calculator"};
+        static readonly string[] GridGlyphs={"\uE722","\uE916","\uE77F","\uE718","\uE8D6","\uE8EF"};
         static readonly Color[] GridColors={
             Color.FromArgb(197,171,255),Color.FromArgb(255,198,119),Color.FromArgb(104,225,194),
             Color.FromArgb(128,202,255),Color.FromArgb(255,148,188),Color.FromArgb(187,194,255)
@@ -61,6 +61,13 @@ namespace HardwareBar
         }
         internal void ChooseTool(Item item)
         {
+            if(item==Item.AddShortcut)
+            {
+                var point=PointToScreen(new Point(Px(W/2),Px(26)));
+                if(!Pinned)Close();
+                if(AddApp!=null)AddApp(point);
+                return;
+            }
             if(item==Item.Screenshot)
             {
                 if(OpenCapture!=null)OpenCapture();
@@ -69,11 +76,6 @@ namespace HardwareBar
             if(ToolPicker.Find(item)==null)return;
             if(OpenPinnedTool!=null && OpenPinnedTool(item))return;
             Navigate(item);
-        }
-        internal static float TileProgress(double ms,int i)
-        {
-            double t=Math.Max(0,Math.Min(1,(ms-13*i)/190d));
-            return (float)(1-Math.Pow(1-t,3));
         }
         void ToolTile(int i)
         {
@@ -85,26 +87,24 @@ namespace HardwareBar
             tile.Click=p=>ChooseTool(item);
             tile.Options=p=>{if(OpenToolOptions!=null)OpenToolOptions(item,p);};
             tile.Hint=item==Item.Calculator?"Calculator and currency":item==Item.Screenshot?
-                "Screenshot, GIF or video":item==Item.Clips?"Clipboard history and privacy":GridTitles[i];
+                "Screenshot, GIF or video":item==Item.Clips?"Clipboard history and privacy":
+                item==Item.AddShortcut?"Pin an app, script or website":GridTitles[i];
             tile.Hint+="   ·   Right-click for options";
             tile.Draw=(g,area,h)=>{
                 bool animated=Theme.Current.Motion==2 && Theme.Animate;
-                float intro=animated?TileProgress(tileClock,i):1;
                 float t=toolHoverTime.IsRunning?(float)Math.Min(1,toolHoverTime.Elapsed.TotalMilliseconds/150d):1f;
                 float hot=h?t:tile==oldTool?1-t:0;
                 if(toolFocus==i)hot=1;
-                int inset=(int)Math.Round(4*(1-intro));
-                var r=Rectangle.Inflate(area,-inset,-inset);
-                r.Y+=(int)Math.Round((1-intro)*9);
+                var r=area;
                 Fill(g,r,15,Theme.Mix(Card,color,.037f+hot*.135f));
                 Border(g,r,15,Color.FromArgb((int)(28+hot*99),color));
-                if(intro>=1 && (h || toolFocus==i))GlassLens.Draw(g,r,15,scale);
-                int rise=animated?(int)Math.Round(hot*2):0;
+                if(h || toolFocus==i)GlassLens.Draw(g,r,15,scale);
+                int rise=animated?(int)Math.Round(hot):0;
                 var box=new Rectangle(r.Left+(r.Width-38)/2,r.Y+11-rise,38,38);
                 Fill(g,box,13,Color.FromArgb((int)(29+18*hot),color));
                 bool paused=item==Item.Clips && features.Clips.Paused;
                 string icon=paused?"\uE72E":GridGlyphs[i];
-                float size=21*(animated?(.82f+.18f*intro+hot*.085f-(tile==down?.09f:0)):1f);
+                float size=21*(animated?(1+hot*.045f-(tile==down?.07f:0)):1f);
                 Symbol(g,icon,box,size,color);
                 string label=GridTitles[i];
                 if(item==Item.Countdown && features.Timer.Active)
@@ -121,11 +121,6 @@ namespace HardwareBar
             y+=3;
             for(int i=0;i<GridTools.Length;i++)ToolTile(i);
             y+=191;
-            Tile("Pin app or script","",()=>{
-                var point=PointToScreen(new Point(Px(W/2),Px(26)));
-                Close();
-                if(AddApp!=null)AddApp(point);
-            },null,false,"\uE710");
             if(features.Config.HideWindowsBar)
             {
                 Tile("Show Windows taskbar","",()=>{

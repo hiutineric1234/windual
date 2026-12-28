@@ -86,7 +86,9 @@ namespace HardwareBar
         }
         protected override void OnLoad(EventArgs e)
         {
-            if(Theme.Animate)Opacity=.18;
+            if(Theme.Animate && page==Item.Tools && Theme.Current.Motion==2)
+                PrepareToolEntrance();
+            else if(Theme.Animate)Opacity=.18;
             base.OnLoad(e);
         }
         protected override void OnShown(EventArgs e)
@@ -151,6 +153,7 @@ namespace HardwareBar
         }
         void SwitchTo(Item next)
         {
+            if(toolEntrance)FinishTransition();
             if(page==Item.TopApps){appSampler=null;appUsage=null;}
             confirmClip=-1;toolFocus=-1;page=next;offset=0;message=null;busy=false;refreshing=false;generation++;ticks=0;
             if(search!=null){search.Dispose();search=null;}
@@ -180,7 +183,7 @@ namespace HardwareBar
         void BuildContents()
         {
             parts.Clear();
-            top=(page==Item.Search || (page==Item.Calculator && choosing!=0) || (page==Item.Clips && features.Clips.Enabled && !features.Clips.Paused))?104:56;y=top;
+            top=((page==Item.Calculator && choosing!=0) || (page==Item.Clips && features.Clips.Enabled && !features.Clips.Paused))?104:56;y=top;
             meterTimer.Enabled=ShowsMicMeter;
             dialFrames.Enabled=IsTimer && (features.Timer.State==Countdown.Stage.Running ||
                 (features.Timer.Finished && features.Config.Alert!=1 && features.Timer.FinishAge<1.6 && Theme.Animate));
@@ -195,7 +198,6 @@ namespace HardwareBar
                 case Item.Eject: Drives();break;
                 case Item.Date: Header("Calendar","\uE787");Calendar();break;
                 case Item.Input: Header("Keyboard","\uE765");Keyboard();break;
-                case Item.Search: Header("Find an app","\uE721");SearchApps();break;
                 case Item.Countdown: CountdownPage();break;
                 case Item.Calculator: CalculatorPage();break;
                 case Item.Music: MusicPanel();break;

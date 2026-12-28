@@ -24,7 +24,7 @@ namespace HardwareBar
         internal static readonly ToolPicker[] All={
             new ToolPicker(Item.Countdown,"Countdown timer","\uE916"),
             new ToolPicker(Item.Clips,"Clipboard history","\uE77F"),
-            new ToolPicker(Item.Search,"Find an app","\uE721"),
+            new ToolPicker(Item.Search,"Search apps","\uE721"),
             new ToolPicker(Item.Music,"Music","\uE8D6"),
             new ToolPicker(Item.Calculator,"Calculator","\uE8EF")
         };
@@ -42,7 +42,7 @@ namespace HardwareBar
         internal Action<Point> AddApp;
         internal void RefreshPins()
         {
-            if(page==Item.AddShortcut || page==Item.Search)Build();
+            if(page==Item.AddShortcut)Build();
         }
         void AddToBar()
         {

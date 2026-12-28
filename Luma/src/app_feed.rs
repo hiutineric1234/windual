@@ -13,6 +13,10 @@ use windows::Win32::{
 pub const START: isize = 0x600;
 pub const STOP: isize = 0x601;
 pub const SUGGEST: isize = 0x610;
+// Stay clear of custom colour preferences (0x600 and up).
+pub const READ_CLICK: isize = 0x1611;
+pub const CLICK_READY: isize = 0x511;
+const CLICK: usize = 0x57444632; // WDF2
 const FREQUENT: usize = 0x57444631; // WDF1
 const DATA: usize = 0x57444131; // WDA1
 const LEASE: Duration = Duration::from_secs(5);
@@ -67,17 +71,20 @@ impl Subscriber {
 
 // A request is posted by Windual. Respond only to the verified sibling.
 // No paths, window captions, counters or command lines cross this boundary.
+pub fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.len() <= 480
+        && !name
+            .chars()
+            .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
+        && name != "."
+        && name != ".."
+}
+
 fn suggestions(names: &[String]) -> Vec<u8> {
     let mut bytes = vec![0u8];
     for name in names {
-        if name.trim().is_empty()
-            || name.len() > 480
-            || name
-                .chars()
-                .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
-            || name == "."
-            || name == ".."
-        {
+        if !valid_name(name) {
             continue;
         }
         bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
@@ -90,27 +97,85 @@ fn suggestions(names: &[String]) -> Vec<u8> {
     bytes
 }
 
-pub fn send_suggestions(desktop: HWND, host: HWND, names: &[String]) {
+pub fn send_suggestions(desktop: HWND, host: HWND, names: &[String]) -> Option<u16> {
+    let result = write_names(desktop, host, names, FREQUENT)?;
+    (result >> 16 == 1).then_some(result as u16)
+}
+
+// A click stays in this UI thread until the verified toolbar requests it.
+// No paths, shell verbs or arguments pass through the window messages.
+thread_local! {
+    static PENDING: std::cell::RefCell<Option<(Instant, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn quick_open(desktop: HWND, name: String) -> bool {
+    if !valid_name(&name) {
+        clear_pending();
+        return false;
+    }
+    PENDING.with(|v| v.replace(Some((Instant::now(), name))));
+    if suite::tell_host(desktop, CLICK_READY) {
+        true
+    } else {
+        clear_pending();
+        false
+    }
+}
+pub fn clear_pending() {
+    PENDING.with(|v| v.replace(None));
+}
+fn take_click() -> Option<String> {
+    let (at, name) = PENDING.with(|v| v.take())?;
+    (at.elapsed() < Duration::from_secs(2)).then_some(name)
+}
+pub fn reply_click(desktop: HWND, host: HWND) -> bool {
+    let Some(name) = take_click() else {
+        return false;
+    };
+    write_names(desktop, host, &[name], CLICK) == Some(1)
+}
+
+fn write_names(desktop: HWND, host: HWND, names: &[String], tag: usize) -> Option<usize> {
     if suite::host() != Some(host) {
-        return;
+        return None;
     }
     let mut bytes = suggestions(names);
     let data = COPYDATASTRUCT {
-        dwData: FREQUENT,
+        dwData: tag,
         cbData: bytes.len() as u32,
         lpData: bytes.as_mut_ptr().cast(),
     };
     unsafe {
-        let _ = SendMessageTimeoutW(
+        let mut result = 0;
+        let sent = SendMessageTimeoutW(
             host,
             WM_COPYDATA,
             WPARAM(desktop.0 as usize),
             LPARAM(std::ptr::from_ref(&data) as isize),
             SMTO_BLOCK | SMTO_ABORTIFHUNG,
             100,
-            None,
+            Some(&mut result),
         );
+        (sent.0 != 0).then_some(result)
     }
+}
+
+#[test]
+fn toolbar_can_only_read_one_recent_click() {
+    assert!(suite::decode(READ_CLICK).is_none());
+    PENDING.with(|s| s.replace(Some((Instant::now(), "editor".into()))));
+    assert_eq!(take_click().as_deref(), Some("editor"));
+    assert!(take_click().is_none());
+    PENDING.with(|s| {
+        s.replace(Some((
+            Instant::now() - Duration::from_secs(4),
+            "stale".into(),
+        )))
+    });
+    assert!(take_click().is_none());
+    PENDING.with(|s| s.replace(Some((Instant::now(), "private".into()))));
+    clear_pending();
+    assert!(take_click().is_none());
 }
 
 #[test]

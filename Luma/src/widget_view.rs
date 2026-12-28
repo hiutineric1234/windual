@@ -319,7 +319,7 @@ impl View<'_> {
                 Widget::Cores => self.cpu_bars(area),
                 Widget::Drives => self.drive_bars(area, ui.row, &mut targets),
                 Widget::TopApps => self.usage_table(area.inset(10.), true),
-                Widget::Frequent => self.history_table(area.inset(10.), true),
+                Widget::Frequent => self.history_table(area.inset(10.), Some((&mut targets, ui))),
                 Widget::Music => self.music_view(area, ui, &mut targets),
                 Widget::Capture => self.capture_view(area, ui, &mut targets),
                 Widget::Notifications => self.notifications_view(area, ui, &mut targets),

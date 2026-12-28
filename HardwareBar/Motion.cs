@@ -25,7 +25,7 @@ namespace HardwareBar
         float TapPhase {get{return tapTime.IsRunning?Math.Min(1f,tapTime.ElapsedMilliseconds/310f):1f;}}
         void ConfirmTap(Item item,Shortcut link)
         {
-            if(!Theme.Animate || (item!=Item.Tools && item!=Item.MoreShortcuts && (link==null || link.IsTool)))return;
+            if(!Theme.Animate || (item!=Item.MoreShortcuts && (link==null || link.IsTool)))return;
             tapped=item;tappedShortcut=link;
             tapTime.Restart();hoverFrames.Start();
         }
@@ -64,16 +64,42 @@ namespace HardwareBar
 
     internal sealed partial class Flyout
     {
+        // A 16 ms WinForms timer can span two 15.6 ms Windows ticks.
+        // Use the shorter interval only during the brief tool entrance.
         readonly Timer transition=new Timer{Interval=16};
         readonly Stopwatch elapsedTransition=new Stopwatch();
         float slide;
-        double tileClock=Double.PositiveInfinity;
+        bool toolEntrance;
+        Point toolStart,toolEnd;
+        void PrepareToolEntrance()
+        {
+            toolEnd=Location;
+            toolStart=anchor.ToolOrigin(Bounds);
+            toolEntrance=toolStart!=toolEnd;
+            if(toolEntrance)Location=toolStart;
+        }
+        internal static Point ToolPosition(Point start,Point end,double ms)
+        {
+            double t=Math.Min(1,Math.Max(0,ms/155d));
+            // Ease into motion briefly, then settle without overshoot. A
+            // late first frame must not fling the panel across the gap.
+            double remaining=(1+t)*(1-t)*(1-t);
+            return new Point(end.X+(int)Math.Round((start.X-end.X)*remaining),
+                end.Y+(int)Math.Round((start.Y-end.Y)*remaining));
+        }
         bool fading;
         void PlayTransition(int direction,bool opening=false)
         {
             if(closed || !Visible || !Theme.Animate){FinishTransition();return;}
-            fading=opening;tileClock=0;
-            int shift=Theme.Current.Motion==2 && search==null?direction*10:0;
+            fading=opening;
+            if(opening && page==Item.Tools && Theme.Current.Motion==2)
+            {
+                slide=0;
+                if(toolEntrance){transition.Interval=12;elapsedTransition.Restart();transition.Start();}
+                return;
+            }
+            transition.Interval=16;
+            int shift=Theme.Current.Motion==2 && search==null && page!=Item.Tools?direction*10:0;
             slide=shift;
             if(opening || Theme.Current.Motion==1)Opacity=opening?.18:.78;
             elapsedTransition.Restart();transition.Start();
@@ -84,10 +110,16 @@ namespace HardwareBar
         void TransitionFrame(object sender,EventArgs args)
         {
             if(closed)return;
-            double duration=page==Item.Tools && Theme.Current.Motion==2?260:fading?165:140;
-            tileClock=elapsedTransition.Elapsed.TotalMilliseconds;
-            double fraction=tileClock/duration;
+            double duration=toolEntrance?155:fading?165:140;
+            double ms=elapsedTransition.Elapsed.TotalMilliseconds;
+            double fraction=ms/duration;
             if(fraction>=1 || !Theme.Animate || !Visible){FinishTransition();return;}
+            if(toolEntrance)
+            {
+                var point=ToolPosition(toolStart,toolEnd,ms);
+                if(Location!=point)Location=point;
+                return;
+            }
             double progress=1-Math.Pow(1-fraction,3);
             slide=fromSlide*(float)(1-progress);
             if(fromOpacity<1)Opacity=fromOpacity+(1-fromOpacity)*progress;
@@ -95,9 +127,15 @@ namespace HardwareBar
         }
         void FinishTransition()
         {
-            if(!transition.Enabled && slide==0 && Opacity==1)return;
-            elapsedTransition.Reset();transition.Stop();tileClock=Double.PositiveInfinity;
+            if(!transition.Enabled && slide==0 && Opacity==1 && !toolEntrance)return;
+            elapsedTransition.Reset();transition.Stop();
             if(closed || IsDisposed)return;
+            if(toolEntrance)
+            {
+                toolEntrance=false;
+                if(Location!=toolEnd)Location=toolEnd;
+                return;
+            }
             slide=0;Opacity=1;ApplyGlass();Invalidate();
         }
         static void Border(Graphics g,Rectangle r,float radius,Color color,float width=1)

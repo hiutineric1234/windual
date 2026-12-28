@@ -95,6 +95,15 @@ pub fn tell_host(sender: HWND, command: isize) -> bool {
     };
     let mut result = 0;
     unsafe {
+        // Only a direct Most used click may pass foreground activation
+        // to the verified toolbar. Polling and settings never take focus.
+        if command == crate::app_feed::CLICK_READY {
+            let mut pid = 0;
+            GetWindowThreadProcessId(target, Some(&mut pid));
+            if pid != 0 {
+                let _ = AllowSetForegroundWindow(pid);
+            }
+        }
         SendMessageTimeoutW(
             target,
             TO_HOST,

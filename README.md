@@ -12,7 +12,7 @@ If you hide the toolbar, open **Windual** again from Start or click its tray ico
 | Drag, resize, fold or lock individual panels | Open display, sound and microphone controls on the same screen |
 | See CPU, GPU, memory, network, disk and drive data | Mark up screenshots, export GIFs or WebP stickers and record video with optional audio |
 | Rank apps by current resource use or visits | Switch windows, pin apps and scripts, and see up to three suggestions |
-| Fit widgets on a smaller display when monitors change | Open Capture, Timer, Clipboard, Find app, Music and Calculator from one Tools button |
+| Fit widgets on a smaller display when monitors change | Open Capture, Timer, Clipboard, Pin app, Music and Calculator from one Tools button |
 | Show notifications from the apps you choose | Preview captures on the desktop, then copy, edit or save |
 | Reuse a copied picture or text from the desktop | Search the same clipboard history from the toolbar |
 | Control the selected player from **Now playing** | Choose a Windows media session or open local audio files |
@@ -40,7 +40,11 @@ Under **Also match colors in**, choose **Neither**, **Sable**, **Flow** or **Bot
 
 ## Apps and tools
 
-Click the four colored squares in the middle of the bar. Pick a tool or choose **Pin app or script**. Right-click a tile for its options. When an app opens, its icon appears on the bar. A number on the icon means you can choose between windows. A small star marks a suggestion based on visits this week.
+Click the **magnifying glass** beside the four colored squares to search on that display. Type an app name, use ↑ or ↓ to select a result and press **Enter**. **Esc** closes search. With an empty query, click a **Most used** app to launch it or switch to its window. Windual shows pinned or running apps under **Quick access** when there are no matching visits.
+
+![App search with six example shortcuts](docs/app-search.png)
+
+Click the **four colored squares** to open Tools. Choose **Pin app** to add an app, script, file or website. Right-click a tile for its options. When an app opens, its icon appears on the bar. A number on the icon means you can choose between windows. A small star marks a suggestion based on visits this week.
 
 ![Example of the Tools grid, live app buttons and suggested apps](docs/apps-and-tools.png)
 
@@ -67,7 +71,7 @@ Keep the `Optics`, `Luma` and `Capture` source folders together. The first build
 - **Manage startup** under **Settings → Start with Windows**. The single shortcut runs `Windual.exe --startup` to restore the bar and your pinned widgets without opening the manager. Choose **Toolbar settings** for monitors, position and shortcuts. Open **Glass & sync** to choose the shared color style and finish.
 - **Arrange the desktop** by dragging each title. Double-click a title to fold it. Drag the lower-right corner to resize. Open **Widgets → Lock layout** to prevent accidental moves.
 - **Check performance** by clicking a live widget. Under **Device → Top apps**, choose CPU, Memory or GPU, then choose 3, 5 or 8 apps. Select **Add to desktop** for a persistent panel. The toolbar's CPU, memory and GPU panels share these rankings. The Windual row groups its components so you can see their total private memory use.
-- **See frequent apps** under **Device → Most used → Start counting**. This is optional and starts from zero. Choose visits or active time for today or the last seven days. Pin **Most used** under **Widgets → Tools**.
+- **Open frequent apps** from **Widgets → Tools → Most used**. Click any app row to switch to it or launch it. To start local counting, choose **Device → Most used → Start counting**. Choose visits or active time for today or the last seven days.
 - **Choose notifications** under **Widgets → Tools → Notifications → + Add**. Click **Apps** in the widget, allow notification access if prompted, then search and switch on individual senders. **Selected only** lists your choices. Text previews start off.
 - **Pin Capture** from **Widgets → Tools → Capture → + Add**. Choose **Screenshot**, **Record GIF** or **Record video**. Select a region on either monitor. For a recording, check the format on the bar and click **Record**. Click **Stop** to see the result in the widget.
 - **Redact a screenshot or GIF** from its desktop preview or press **R** in the editor. Drag a rectangle, check the result, then use **Copy** or **Save as**. See [redaction and margins](Capture/README.md#redact-before-sharing).

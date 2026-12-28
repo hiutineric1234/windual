@@ -55,9 +55,9 @@ namespace HardwareBar
                        (Theme.Current.OutputA.Length>0 && Theme.Current.OutputB.Length>0?"\nRight-click to switch outputs":"");
                 case Item.Eject: return "Safely remove hardware";
                 case Item.Input: return "Switch input language";
-                case Item.Search: return "Search apps and shortcuts";
+                case Item.Search: return "Search apps   ·   Most used";
                 case Item.Screenshot: return "Take a screenshot   ·   Win + Shift + S";
-                case Item.Tools: return "Tools   ·   Capture, timer, clipboard, search, music and calculator";
+                case Item.Tools: return "Tools   ·   Capture, timer, clipboard, pin app, music and calculator";
                 case Item.AddShortcut: return "Add a tool, app, script, file, folder or website";
                 case Item.MoreShortcuts: return "More shortcuts";
                 case Item.Quick: return "Toolbar settings";
@@ -151,7 +151,11 @@ namespace HardwareBar
             int split=Cells.Count, slot=Docked?41:36;
             bool camera=!hidden.Contains(Item.Screenshot),plus=!hidden.Contains(Item.AddShortcut);
             int group=0;
-            if(GroupTools)Add(Item.Tools,Docked?(Vertical?54:46):38,ref group);
+            if(GroupTools)
+            {
+                Add(Item.Tools,Docked?(Vertical?54:46):38,ref group);
+                if(!hidden.Contains(Item.Search))Add(Item.Search,Docked?(Vertical?47:43):36,ref group);
+            }
             else if(camera)Add(Item.Screenshot,slot,ref group);
             int section=GroupTools?-1:0;
             for(int k=0;k<VisiblePins;k++)

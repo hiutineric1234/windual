@@ -18,6 +18,7 @@ namespace HardwareBar
         string Key(Cell cell)
         {
             if(cell.Kind==Item.Tools)return ":tools";
+            if(cell.Kind==Item.Search)return ":search";
             if(cell.Kind==Item.MoreShortcuts)return ":overflow";
             if(cell.Kind<Item.FirstPin)return null;
             var pin=pins[(int)cell.Kind-(int)Item.FirstPin];
@@ -80,16 +81,15 @@ namespace HardwareBar
             if(Vertical)Fill(g,Blue,line,center-half,3,half*2,1.5f);
             else Fill(g,Blue,center-half,line,half*2,3,1.5f);
         }
-        static void FourTiles(Graphics g,float x,float y,float size,float amount)
+        static void FourTiles(Graphics g,float x,float y,float size)
         {
-            float gap=size*(.10f+.055f*amount),tile=(size-gap)/2,r=Math.Max(1,tile*.31f);
+            float gap=size*.10f,tile=(size-gap)/2,r=Math.Max(1,tile*.31f);
             Color[] colors={Theme.Mix(Blue,Ink,.3f),Mint,Gold,Blue};
             for(int i=0;i<4;i++)
             {
                 float dx=i%2==0?-1:1,dy=i<2?-1:1;
                 var snapshot=g.Save();
                 g.TranslateTransform(x+dx*(gap+tile)*.5f,y+dy*(gap+tile)*.5f);
-                if(i==1)g.RotateTransform(14f*amount);
                 Fill(g,colors[i],-tile/2,-tile/2,tile,tile,r);
                 g.Restore(snapshot);
             }
@@ -161,6 +161,9 @@ namespace HardwareBar
                 using(var shape=Round(cx-width/2,cy-height/2,width,height,Theme.Current.Rounded?11:4))
                     g.DrawPath(pen,shape);
             }
+            // The toolbox button stays at its anchor while the panel opens.
+            // Press and hover use the background instead of moving the icon.
+            if(item==Item.Tools)full=false;
             float lift=full && !down?(hot+bounce)*(Vertical?3f:1.5f):0;
             float pop=full?(1-.28f*(1-enter)+.095f*(float)Math.Sin(enter*Math.PI)):1;
             float zoom=full?(1+hot*.14f)*(down?.9f:1-.10f*(1-tap)+.15f*bounce):1;
@@ -169,7 +172,7 @@ namespace HardwareBar
             float x=cx+(Vertical?(edgeMode==BarEdge.Right?-lift:lift):0),y=cy-(Vertical?0:lift);
             if(item==Item.Tools)
             {
-                FourTiles(g,x,y,size*.83f,full?hot+.62f*bounce:0);
+                FourTiles(g,x,y,size*.83f);
                 if(timer!=null && timer.Active)
                 {
                     var color=timer.Finished?Gold:Blue;

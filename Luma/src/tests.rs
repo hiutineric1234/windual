@@ -223,6 +223,8 @@ fn each_widget_has_independent_targets_and_respects_lock() {
     }
     {
         let mut s = sample_state("widget-targets");
+        s.frequency.sample_ranking();
+        s.book.extra.tracking = true;
         s.music.connected = true;
         s.music.flags = 31;
         let mut c = Canvas::new().unwrap();
@@ -277,6 +279,36 @@ fn each_widget_has_independent_targets_and_respects_lock() {
                         for cmd in 1..=4 {
                             assert!(l.boxes.iter().any(|(_, p)| *p == Part::Media(cmd)));
                         }
+                    } else if id == Widget::Frequent {
+                        let rows: Vec<_> = l
+                            .boxes
+                            .iter()
+                            .filter_map(|(r, p)| {
+                                if let Part::Frequent(key) = p {
+                                    assert_eq!(l.hit(r.x + 5., r.cy()), *p);
+                                    assert_eq!(l.hit(r.r() - 5., r.cy()), *p);
+                                    Some(*key)
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        assert_eq!(rows.len(), 5);
+                        let first = crate::frequent::identity("notepad");
+                        assert_eq!(rows[0], first);
+                        s.frequency.by_time = true;
+                        assert!(
+                            matches!(s.action(Hit::SwitchApp(first)), Request::QuickOpen(n) if n=="notepad")
+                        );
+                        s.frequency.by_time = false;
+                        s.session_locked = true;
+                        assert!(matches!(s.action(Hit::SwitchApp(first)), Request::None));
+                        s.session_locked = false;
+                        s.book.layout_locked = true;
+                        assert!(draw(&s, &mut c)
+                            .boxes
+                            .iter()
+                            .any(|(_, p)| *p == Part::Frequent(first)));
                     } else {
                         assert!(l.boxes.iter().any(|(_, p)| *p == Part::Activity));
                     }
@@ -331,6 +363,8 @@ fn desktop_selections_and_lock_survive_restart() {
 fn example_views_use_only_fixtures() {
     use crate::{top_apps::AppLoad, widgets::Widget};
     let mut s = sample_state("example");
+    s.frequency.sample_ranking();
+    s.book.extra.tracking = true;
     s.music.connected = true;
     s.music.flags = 31;
     s.music.title = "Midnight Drive".into();
@@ -395,6 +429,8 @@ fn example_views_use_only_fixtures() {
             ("capture", Widget::Capture, 616, 90),
             ("capture-small", Widget::Capture, 310, 86),
             ("top", Widget::TopApps, 584, 292),
+            ("frequent", Widget::Frequent, 584, 270),
+            ("frequent-small", Widget::Frequent, 370, 232),
             ("performance", Widget::Performance, 584, 148),
             ("graphics", Widget::Graphics, 584, 148),
             ("network", Widget::Network, 285, 148),

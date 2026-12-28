@@ -22,7 +22,15 @@ GPU readings depend on the driver. Load represents the busiest engine on the sel
 
 Click the **⌃** beside the system controls to show Windows' own hidden tray icons next to this bar. Click it again to close the popup. Explorer owns the icons and handles their menus. The bar looks for a known Windows chevron through UI Automation. If the chevron is turned off, missing or unrecognized in the current display language, use **Taskbar settings** or restore the Windows taskbar. Toggle the Windual button under **Controls → Hidden system tray icons**.
 
-Click the **four colored squares** in the middle of the bar. Choose **Capture**, **Timer**, **Clipboard**, **Find app**, **Music** or **Calculator**. Use the arrow keys or Tab to move between tools and Enter to select. Right-click a tool or press Shift + F10 for options. **Alt + Left** returns to the grid. **Esc** closes it.
+Click the **four colored squares** in the middle of the bar. Choose **Capture**, **Timer**, **Clipboard**, **Pin app**, **Music** or **Calculator**. Use the arrow keys or Tab to move between tools and Enter to select. Right-click a tool or press Shift + F10 for options. **Alt + Left** returns to the grid. **Esc** closes it.
+
+### Searching for apps
+
+Click the **magnifying glass** next to Tools or right-click the bar and choose **Apps & tools → Search apps**. Type a name, initials or part of a name. Search includes local Start menu and desktop shortcuts, Windows apps, toolbar pins and known running applications. Common apps also accept Chinese names such as 記事本 or 檔案總管. Queries stay in the search window and clear when you close it.
+
+- Select a result with **↑** or **↓** and press **Enter**, or click the result. **Esc** dismisses the window. While an input method is composing text, it handles these keys.
+- Clear the query to see up to six **Most used** shortcuts based on the last seven days of visits. A dot marks an open app. **Quick access** shows pinned or running apps when there are no matching visits.
+- Toggle **Apps & tools → Show search button** in the grouped layout. In the separate layout, choose **+ → Search apps** to pin it.
 
 ### Switching apps
 
@@ -32,7 +40,7 @@ Click the **four colored squares** in the middle of the bar. Choose **Capture**,
 - **+N** opens the rest of the list when space is tight. When the active app is in that list, its icon appears on the button and it comes first in the list. Right-click a running app or use **…** in that list to pin an app when a launch target is available. Right-click a pin to edit, move or remove it. Removing a pin leaves the original file intact. An open window remains available until it closes.
 - Right-click a blank part of the bar for **Apps & tools → Show open windows** and **Most used suggestions**. Choose Off, 1, 2 or 3. Windual defaults to two suggestions after you enable **Device → Most used → Start counting**. A star marks a suggested app. Windual skips apps that are already open or pinned and apps without a known local launch target.
 - The desktop shares up to 16 app names from seven days of local visit counts. Pausing counting removes suggestions. The bar reads window titles when you open the window picker or its menu and keeps them out of the usage history.
-- Change **Appearance & effects → Effects → Motion** to **Full** for icon lifts, clicks, sliding app positions and the staggered Tools grid. Choose **Fade** for less motion or **Off** for none. Windual also respects the Windows menu animation setting.
+- In **Appearance & effects → Effects → Motion**, **Full** slides the entire Tools panel a short distance away from the bar. All six tiles are available immediately. Choose **Fade** for less motion or **Off** for none. Windual also respects the Windows menu animation setting.
 
 ### Replacing the Windows taskbar
 
@@ -52,7 +60,6 @@ Right-click a tile and choose **Pin panel** to keep a tool open while you use an
 
 - **Capture** opens the [Windual capture bar](#capture-and-print-screen). Right-click the camera for individual modes, the open preview, the keyboard shortcut and alternate capture tools.
 - **Clipboard history** starts off. Enable text or text and pictures in either the toolbar or the [Clipboard widget](../Luma/README.md#clipboard). They share a single list of up to 20 new copies in memory, with a 48 MiB data limit. Type to search visible text, click an entry to copy, then paste with Ctrl + V. The × removes an entry. Choose **Pause 10 min** to temporarily hide earlier entries and skip new text and pictures. The Clipboard icon shows a pause badge. Right-click it to pause or resume. **Hide text** masks all text previews while continuing to collect entries. The list clears on lock, exit or disabling history. Windows clipboard history is independent. Password detection can miss unmarked browser copies.
-- **Find an app** searches app and file shortcuts, including the Start menu and desktop. Enter launches the first result.
 - **Position shortcut** moves a pin to a different spot. Pick **Shortcuts** to return it to the center.
 - For separate tool icons, turn off **Apps & tools → Group tools in one button**. Your existing tool choices return. Use **+** or **Manage shortcuts** to add and remove individual tools in that layout.
 

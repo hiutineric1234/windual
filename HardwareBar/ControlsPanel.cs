@@ -118,7 +118,6 @@ namespace HardwareBar
                 case Item.Display: ReadDisplays();break;
                 case Item.Net: Query(Networks.Summary,s=>network=s);break;
                 case Item.Disk: Query(FreeSpace,list=>storage=list);break;
-                case Item.Search: Query(()=>Applications(),list=>apps=list);break;
             }
         }
         void Master()

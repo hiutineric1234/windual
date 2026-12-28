@@ -124,6 +124,7 @@ pub struct History {
     path: PathBuf,
     days: Days,
     windows: HashMap<String, (HWND, u32)>,
+    available: Option<(Instant, Vec<String>)>,
     candidate: String,
     run: u32,
     previous: Instant,
@@ -135,6 +136,26 @@ pub struct History {
     pub error: bool,
 }
 impl History {
+    #[cfg(test)]
+    pub fn sample_ranking(&mut self) {
+        self.days.clear();
+        let day = self.days.entry(current_day()).or_default();
+        for (i, name) in [
+            "notepad", "explorer", "chrome", "editor", "terminal", "photos",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            day.insert(
+                name.into(),
+                Totals {
+                    visits: 27 - i as u32 * 4,
+                    seconds: [3980, 1080, 6234, 723, 439, 804][i],
+                },
+            );
+        }
+        self.dirty = false;
+    }
     pub fn open(library: &Path) -> Self {
         let path = library.with_extension("activity.json");
         let mut days: Days = fs::read(&path)
@@ -149,6 +170,7 @@ impl History {
             dirty: count != days.len(),
             days,
             windows: HashMap::new(),
+            available: None,
             candidate: String::new(),
             run: 0,
             previous: Instant::now(),
@@ -178,6 +200,8 @@ impl History {
         }
     }
     pub fn pause(&mut self) {
+        crate::app_feed::clear_pending();
+        self.available = None;
         self.windows.clear();
         self.candidate.clear();
         self.run = 0;
@@ -236,6 +260,29 @@ impl History {
     pub fn ranking(&self) -> Vec<(String, Totals)> {
         self.ranked(current_day())
     }
+    pub fn set_available(&mut self, names: &[String], mask: u16) {
+        self.available = Some((
+            Instant::now(),
+            names
+                .iter()
+                .take(16)
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, n)| n.clone())
+                .collect(),
+        ));
+    }
+    // Desktop rows are launchers. Keep the complete statistical ranking in
+    // the manager, independently of which entries still have an installed app.
+    pub fn quick_rows(&self) -> Vec<(String, Totals)> {
+        let mut rows = self.ranking();
+        if let Some((at, names)) = &self.available {
+            if at.elapsed() < Duration::from_secs(8) {
+                rows.retain(|(name, _)| names.contains(name) || self.active_window(name).is_some());
+            }
+        }
+        rows
+    }
     fn ranked(&self, today: u32) -> Vec<(String, Totals)> {
         self.scores(today, self.today, self.by_time)
     }
@@ -244,7 +291,8 @@ impl History {
     pub fn suggestions(&self) -> Vec<String> {
         self.scores(current_day(), false, false)
             .into_iter()
-            .filter(|(_, t)| t.visits > 0)
+            .filter(|(name, t)| t.visits > 0 && crate::app_feed::valid_name(name))
+            .take(16)
             .map(|(name, _)| name)
             .collect()
     }
@@ -283,6 +331,15 @@ impl Drop for History {
     fn drop(&mut self) {
         self.save();
     }
+}
+
+// A ranking can change between mouse-down and mouse-up. A click identifies
+// the displayed app, never just the index of a row in a moving list.
+pub fn identity(name: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    name.hash(&mut h);
+    h.finish()
 }
 
 #[test]
@@ -329,6 +386,24 @@ fn visits_ignore_quick_switches_and_expire() {
     }
     assert_eq!(next.ranking()[0].0, "browser");
     assert_eq!(next.suggestions()[0], "editor");
+    let order = next.suggestions();
+    next.set_available(&order, 1);
+    assert_eq!(next.quick_rows().len(), 1);
+    assert_eq!(next.quick_rows()[0].0, "editor");
+    assert_eq!(next.ranking()[0].0, "browser");
+    assert_ne!(identity("editor"), identity("browser"));
+    assert_eq!(identity("editor"), identity(&order[0]));
+    next.set_available(&order, 2);
+    assert_eq!(next.quick_rows()[0].0, "browser");
+    next.available.as_mut().unwrap().0 -= Duration::from_secs(9);
+    assert_eq!(next.quick_rows(), next.ranking());
+    next.set_available(&order, 0);
+    assert!(next.quick_rows().is_empty());
+    next.pause();
+    assert_eq!(next.quick_rows(), next.ranking());
+    next.observe(now, "bad/name");
+    next.observe(now, "bad/name");
+    assert_eq!(next.suggestions(), order);
     next.clear();
     assert!(!next.path.exists());
     assert!(next.ranking().is_empty());

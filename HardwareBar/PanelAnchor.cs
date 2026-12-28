@@ -62,6 +62,18 @@ namespace HardwareBar
         }
 
         public Rectangle Inner { get{return Rectangle.Inflate(work,-8,-8);} }
+        // Move the whole tool window across the gap. Its contents never
+        // move relative to their hit targets or cross onto another display.
+        internal Point ToolOrigin(Rectangle target)
+        {
+            int travel=Math.Max(1,(int)Math.Round(7*Scale));
+            var p=target.Location;
+            if(edge==BarEdge.Right)p.X+=Math.Min(travel,Math.Max(0,bar.Left-target.Right));
+            else if(edge==BarEdge.Left)p.X-=Math.Min(travel,Math.Max(0,target.Left-bar.Right));
+            else if(target.Top>=bar.Bottom)p.Y-=Math.Min(travel,target.Top-bar.Bottom);
+            else if(target.Bottom<=bar.Top)p.Y+=Math.Min(travel,bar.Top-target.Bottom);
+            return p;
+        }
         public Rectangle Clamp(Rectangle box)
         {
             var area=Inner;

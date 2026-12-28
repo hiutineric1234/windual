@@ -255,6 +255,7 @@ namespace HardwareBar
                 bool show=!hidden && !(Config.HideFullscreen && windows.Covered.Contains(bar.Target.Bounds));
                 if(bar.Visible!=show)
                 {
+                    if(!show && finder!=null && finder.Source==bar)CloseFinder();
                     foreach(var panel in panels.Where(w=>w.SourceBar==bar).ToArray())
                     {
                         if(panel.Pinned)panel.ShowPinned(show);
@@ -337,11 +338,13 @@ namespace HardwareBar
         }
         public void ClosePanel(bool all=false)
         {
+            CloseFinder();
             foreach(var window in panels.ToArray())
                 if(all || !window.Pinned)window.Close();
         }
         public void OpenPanel(Toolbar bar,Item item,PanelAnchor anchor,AppPicker picker=null)
         {
+            if(item==Item.Search){ToggleFinder(bar);return;}
             var existing=panels.FirstOrDefault(f=>f.SourceBar==bar && f.SourceItem==item);
             var currentWindow=Host.GetForegroundWindow();
             if(!panels.Any(f=>f.Handle==currentWindow))previousWindow=currentWindow;
@@ -376,6 +379,7 @@ namespace HardwareBar
         }
         internal bool PanelOpen(Toolbar bar,Item item)
         {
+            if(item==Item.Search)return finder!=null && finder.Visible && finder.Source==bar;
             return panels.Any(f=>f.SourceBar==bar && f.SourceItem==item && f.Visible);
         }
         void OpenAt(Point p,Item item)
@@ -498,7 +502,7 @@ namespace HardwareBar
         {
             if(disposing && !disposed)
             {
-                disposed=true;
+                disposed=true;CloseFinder();
                 ReleaseWindowsBar();
                 stop.Set();pulse.Stop();pulse.Dispose();
                 SystemEvents.DisplaySettingsChanged-=DisplayChanged;
